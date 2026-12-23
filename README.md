@@ -402,6 +402,191 @@ need a separate frontend build or Node.js deployment.
 | `/ws/wearable/{session}` | WS | Wearable input |
 | `/ws/dashboard/{session}` | WS | Frontend output |
 
+## Exact endpoint call sequence
+
+![Endpoint call sequence diagram](docs/endpoint_call_sequence.svg)
+
+The system uses HTTP and WebSockets for different jobs. The wearable does not
+call `/predict`; it uses the wearable WebSocket for streaming.
+
+### 1. Deployment starts the server
+
+Before a user opens the dashboard, Uvicorn starts `app.main:app`.
+FastAPI creates `ECGModelRunner`, which loads `model/ecg_model.tflite` once.
+No ECG data has arrived at this point.
+
+Render also configures and can periodically call `/health`.
+
+`GET /health` is a lightweight liveness check:
+
+- Render or a monitoring system calls it;
+- it does not execute TFLite;
+- it does not send ECG points;
+- it returns model name, sample count, and class names.
+
+### 2. A browser opens the dashboard
+
+When the user opens:
+
+```text
+https://YOUR-SERVICE.onrender.com/?session=demo
+```
+
+the browser calls:
+
+```text
+GET /
+```
+
+FastAPI executes `dashboard_page()` and returns `DASHBOARD_HTML`, containing
+HTML, CSS, canvas JavaScript, metric JavaScript, and WebSocket code.
+
+No classification is started by loading `/`.
+
+### 3. The dashboard opens its session WebSocket
+
+The JavaScript in `DASHBOARD_HTML` reads `session=demo` and opens:
+
+```text
+wss://YOUR-SERVICE.onrender.com/ws/dashboard/demo
+```
+
+The server executes `dashboard(websocket, session_id)`, accepts the connection,
+and registers that WebSocket in `ConnectionManager` under `demo`.
+
+This channel is output-only for the current application:
+
+- the server sends `point` messages;
+- the server sends `prediction` messages;
+- the browser listens and redraws the canvas.
+
+The dashboard does not send ECG arrays on this channel.
+
+### 4. The browser requests metrics
+
+Immediately after opening the page, JavaScript calls:
+
+```text
+GET /metrics
+```
+
+It then repeats that request every second using `setInterval(refreshMetrics,
+1000)`.
+
+`GET /metrics` returns in-memory values from:
+
+- `inference_history`;
+- `end_to_end_history`;
+- `prediction_history`.
+
+This HTTP endpoint is called by the browser, not by the wearable. A browser
+refresh or dashboard metric request does not create inference.
+
+The histories are process-local and reset if Render restarts or redeploys.
+
+### 5. The wearable opens its WebSocket
+
+`wearable_simulator.py` calls `connect(args)` and opens:
+
+```text
+wss://YOUR-SERVICE.onrender.com/ws/wearable/demo
+```
+
+The server executes `wearable(websocket, session_id)` and creates or retrieves
+the `ECGBuffer` for `demo`.
+
+The WebSocket stays open while the simulator sends packets or points. It is not
+a new HTTP request for every sample.
+
+### 6. The wearable sends a complete packet
+
+In packet mode, `wearable_simulator.py` creates `sent_at_ms` and sends one JSON
+message containing three arrays of 2500 values:
+
+```text
+JSON message over /ws/wearable/demo
+```
+
+The server:
+
+1. validates the three arrays;
+2. calls `ECGBuffer.append_packet(...)`;
+3. copies the rolling buffer to NumPy arrays;
+4. sends each 2500-point index to `/ws/dashboard/demo`;
+5. waits `POINT_STREAM_INTERVAL_SECONDS` between point broadcasts;
+6. invokes `run_prediction(...)`;
+7. adds `inference_ms` and `end_to_end_ms` to metric histories;
+8. sends `prediction` JSON to the wearable and dashboard.
+
+No HTTP `/predict` call happens in this flow.
+
+### 7. The wearable sends individual points
+
+In point mode, `wearable_simulator.py` sends 2500 separate JSON messages:
+
+```text
+type = "point"
+I / II / aVR
+packet_index
+index
+sent_at_ms
+```
+
+Each message arrives through `/ws/wearable/{session_id}`. The server adds it to
+the session buffer and broadcasts it to the dashboard.
+
+Classification occurs only after the buffer has accepted 2500 points since the
+counter reset. It does not execute TFLite for every individual point.
+
+### 8. TensorFlow Lite executes
+
+At the complete-window boundary, the server calls:
+
+```text
+run_prediction(buffer)
+  -> runner.predict(i, ii, avr)
+  -> interpreter.invoke()
+```
+
+The invocation is measured by `inference_ms`.
+
+The prediction is then sent:
+
+- through the wearable WebSocket as a response;
+- through the dashboard WebSocket using `ConnectionManager.broadcast`;
+- into the in-memory metric lists used by `/metrics`.
+
+### 9. When `/predict` is called
+
+`POST /predict` is only for direct HTTP testing or external API clients.
+
+Example:
+
+```powershell
+Invoke-RestMethod `
+  -Uri "https://YOUR-SERVICE.onrender.com/predict" `
+  -Method Post `
+  -ContentType "application/json" `
+  -Body $json
+```
+
+This endpoint does not open a WebSocket or broadcast to dashboards. It executes
+TFLite and returns one JSON prediction.
+
+The wearable simulator does not use this endpoint.
+
+### Endpoint summary table
+
+| Endpoint | Initiator | Frequency | Purpose |
+|---|---|---|---|
+| `GET /` | Browser | Once per page load | Return dashboard HTML |
+| `GET /health` | Render or monitor | Periodic health polling | Verify server process |
+| `GET /metrics` | Dashboard JavaScript | Once per second | Read metric histories |
+| `POST /predict` | HTTP API client | Per direct test request | Direct TFLite inference |
+| `GET /docs` | Browser/user | On demand | Swagger documentation |
+| `WS /ws/wearable/{session}` | Wearable simulator | One persistent connection | Send ECG data |
+| `WS /ws/dashboard/{session}` | Browser dashboard | One persistent connection | Receive points/predictions |
+
 Direct HTTP prediction body:
 
 ```json
