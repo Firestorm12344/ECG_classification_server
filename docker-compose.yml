@@ -1,0 +1,19 @@
+services:
+  ecg-server:
+    build:
+      context: .
+    ports:
+      - "8000:8000"
+    environment:
+      TFLITE_THREADS: "1"
+      POINT_STREAM_INTERVAL_SECONDS: "0.002"
+      CORS_ORIGINS: "*"
+
+  ecg-client:
+    build:
+      context: ../ECG_Client
+    environment:
+      ECG_SERVER_URL: "ws://ecg-server:8000"
+      ECG_SESSION: "docker-demo"
+    depends_on:
+      - ecg-server

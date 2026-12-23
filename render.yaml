@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: ecg-tflite-server
+    runtime: docker
+    rootDir: ECG_Server
+    dockerfilePath: ./Dockerfile
+    envVars:
+      - key: TFLITE_THREADS
+        value: "1"
+      - key: POINT_STREAM_INTERVAL_SECONDS
+        value: "0.002"
