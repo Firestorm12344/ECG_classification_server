@@ -96,17 +96,29 @@ async function refreshMetrics(){
 }
 const proto=location.protocol==='https:'?'wss':'ws';
 const ws=new WebSocket(`${proto}://${location.host}/ws/dashboard/${encodeURIComponent(session)}`);
-ws.onopen=()=>{dot.classList.add('live');status.textContent='Conectado';};
+let lastPacketTime=0;
+ws.onopen=()=>{dot.classList.add('live');status.textContent='Servidor conectado — esperando nuevos puntos';};
 ws.onclose=()=>{dot.classList.remove('live');status.textContent='Reconectando';setTimeout(()=>location.reload(),2000);};
 ws.onmessage=e=>{
   const r=JSON.parse(e.data);
   if(r.type==='point'){
+    lastPacketTime=Date.now();
+    status.textContent='Recibiendo señales';
     ['I','II','aVR'].forEach(k=>{leads[k].push(r[k]);if(leads[k].length>limit)leads[k].shift();});
     draw();
   }
-  if(r.type==='prediction')refreshMetrics();
+  if(r.type==='prediction'){
+    lastPacketTime=Date.now();
+    status.textContent='Predicción recibida';
+    refreshMetrics();
+  }
 };
-setInterval(refreshMetrics,1000);refreshMetrics();
+setInterval(()=>{
+  refreshMetrics();
+  if(lastPacketTime && Date.now()-lastPacketTime>15000){
+    status.textContent='Servidor conectado — sin nuevos paquetes';
+  }
+},1000);refreshMetrics();
 </script>
 </body>
 </html>"""

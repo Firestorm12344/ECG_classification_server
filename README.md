@@ -1,111 +1,129 @@
-# ECG Server — prueba de latencia del algoritmo Sunqui
+# ECG Server — Sunqui Detection-Latency Test
 
-Servidor independiente de procesamiento ECG diseñado para probar la latencia
-de detección del proyecto Sunqui.
+This repository provides a Dockerized ECG inference server for measuring the
+detection latency of the Sunqui project. It is not a medical diagnostic
+product and must not be used as a clinical decision tool.
 
-El servicio recibe señales normalizadas de tres derivaciones, mantiene un buffer
-de los últimos 2500 puntos de cada derivación y ejecuta una red TensorFlow
-Lite para clasificar cada segmento de cinco segundos a 500 Hz. También entrega
-puntos y predicciones a un dashboard mediante WebSockets.
+The server:
 
-Esta implementación no representa una clasificación clínica ni reemplaza a un
-profesional médico. Se utiliza para medir el rendimiento del algoritmo de
-detección y validar el flujo wearable -> servidor -> frontend.
+- receives three normalized ECG leads: `I`, `II`, and `aVR`;
+- maintains a rolling 2500-sample buffer for each lead;
+- executes a TensorFlow Lite classifier for 5-second windows;
+- sends every ECG point to a WebSocket dashboard;
+- reports TensorFlow Lite inference time and wearable-to-server end-to-end time;
+- serves a lightweight browser dashboard for visual latency testing.
 
-## Contenido
+The design is optimized for a single 512 MB Render instance. TensorFlow is
+used only to create the model; deployment uses the small TensorFlow Lite
+runtime and the standalone `ecg_model.tflite` file.
+
+## Repository layout
 
 ```text
 ECG_classification/
-├── ECG_Server/                 <- Desplegable en Render mediante Docker
+├── ECG_Server/
 │   ├── app/
-│   │   ├── main.py             <- API HTTP, WebSockets, buffer y dashboard
-│   │   └── model_runner.py     <- Interfaz segura con el Interpreter TFLite
+│   │   ├── main.py
+│   │   ├── model_runner.py
+│   │   └── __init__.py
 │   ├── model/
 │   │   └── ecg_model.tflite
 │   ├── Dockerfile
 │   ├── docker-compose.yml
 │   ├── render.yaml
 │   ├── requirements.txt
-│   └── .dockerignore
-└── ECG_Client/                 <- Simulador ejecutado en la computadora wearable
+│   ├── .dockerignore
+│   └── README.md
+└── ECG_Client/
     ├── wearable_simulator.py
     ├── test_signals/
     │   └── test_signals.npz
-    ├── Dockerfile
-    └── requirements.txt
+    ├── requirements.txt
+    └── README.md
 ```
 
-Las carpetas están separadas deliberadamente: el servicio desplegado no incluye
-el simulador ni los datos de prueba.
+`ECG_Server` is the only deployable service. `ECG_Client` is intentionally
+separate and runs directly on the laptop/PC acting as the simulated wearable.
 
-## Arquitectura global
+## System architecture
+
+![Server functions diagram](docs/server_functions.svg)
 
 ```text
-Wearable o ECG_Client
-        |
-        | WebSocket: paquete de 2500 puntos o 2500 mensajes punto a punto
-        v
+Laptop / simulated wearable
+          |
+          | WebSocket JSON
+          | complete 5-second packet or individual 500 Hz point
+          v
 ECG_Server
-        |
-        ├── ECGBuffer por session_id
-        │     ├── deque I: 2500 muestras
-        │     ├── deque II: 2500 muestras
-        │     └── deque aVR: 2500 muestras
-        |
-        ├── ECGModelRunner
-        │     └── TensorFlow Lite Interpreter
-        |
-        └── ConnectionManager
-              |
-              | WebSocket
-              v
-         Dashboard/frontend
+          |
+          +-- ECGBuffer[session_id]
+          |     ├── I deque,   2500 float32 samples
+          |     ├── II deque,  2500 float32 samples
+          |     └── aVR deque, 2500 float32 samples
+          |
+          +-- ECGModelRunner
+          |     ├── loads ecg_model.tflite once
+          |     ├── allocates tensors once
+          |     ├── serializes concurrent invokes with Lock
+          |     └── returns 4 probabilities
+          |
+          +-- ConnectionManager
+                |
+                | WebSocket dashboard broadcast
+                v
+Browser dashboard
+├── three ECG lead plots
+├── detected class
+├── class probabilities
+├── inference latency
+└── end-to-end latency
 ```
 
-Hay dos canales WebSocket independientes:
+The WebSocket channels are:
 
-- `/ws/wearable/{session_id}` recibe datos.
-- `/ws/dashboard/{session_id}` recibe puntos y predicciones para graficar.
+- wearable input: `/ws/wearable/{session_id}`;
+- dashboard output: `/ws/dashboard/{session_id}`.
 
-El `session_id` permite que varios usuarios o wearables trabajen simultáneamente
-sin mezclar sus buffers.
+Every session has independent buffers. `session_id` must match on the wearable,
+the dashboard URL, and the dashboard WebSocket.
 
-## Flujo de datos
+## Data format
 
-### 1. Muestreo
+The CNN expects:
 
-El modelo utiliza señales normalizadas con:
+- five seconds per window;
+- 500 Hz sample rate;
+- 2500 samples per lead;
+- three float32 arrays of shape `(2500,)`;
+- converted to TFLite input shape `(1, 2500, 1)`;
+- classes: `SR`, `AFIB`, `ST`, `SB`.
 
-- duración: 5 segundos;
-- frecuencia: 500 Hz;
-- puntos por derivación: `500 * 5 = 2500`;
-- derivaciones: `I`, `II` y `aVR`;
-- clases: `SR`, `AFIB`, `ST`, `SB`.
+`ECG_Client/test_signals/test_signals.npz` contains test arrays:
 
-`ECG_Client/test_signals/test_signals.npz` contiene 200 ventanas extraídas de
-los datos de prueba. Las claves son:
+- `I`: shape `(200, 2500)`;
+- `II`: shape `(200, 2500)`;
+- `aVR`: shape `(200, 2500)`;
+- `y`: test label for each window.
 
-- `I`: matriz `(200, 2500)`;
-- `II`: matriz `(200, 2500)`;
-- `aVR`: matriz `(200, 2500)`;
-- `y`: etiqueta real de cada ventana.
+The test NPZ is kept in `ECG_Client`, not in the server image.
 
-### 2. Recepción
-
-El cliente puede enviar un paquete completo:
+## Complete-window WebSocket packet
 
 ```json
 {
   "type": "packet",
   "packet_index": 0,
   "sent_at_ms": 1766510000000,
-  "I": [0.1, 0.2, "...2500 valores"],
-  "II": [0.1, 0.2, "...2500 valores"],
-  "aVR": [0.1, 0.2, "...2500 valores"]
+  "I": [0.1, 0.2],
+  "II": [0.1, 0.2],
+  "aVR": [0.1, 0.2]
 }
 ```
 
-También puede enviar cada punto:
+The `I`, `II`, and `aVR` arrays must contain exactly 2500 values.
+
+## Point-at-a-time WebSocket packet
 
 ```json
 {
@@ -119,40 +137,58 @@ También puede enviar cada punto:
 }
 ```
 
-En modo punto, el buffer activa la detección al completar 2500 muestras.
+The packet mode sends all points immediately. The point mode is useful for
+simulating the 500 Hz behavior of a wearable and testing WebSocket throughput.
 
-### 3. Buffer
+## Processing pipeline
 
-`ECGBuffer` usa tres `deque(maxlen=2500)`. Al recibir un punto nuevo:
+### 1. WebSocket receive
 
-1. elimina automáticamente el punto más antiguo si el buffer está lleno;
-2. agrega el punto nuevo;
-3. incrementa el contador de puntos desde la última detección;
-4. activa el intérprete al alcanzar nuevamente 2500 puntos.
+The wearable endpoint accepts JSON and validates whether the message is
+`packet` or `point`.
 
-El buffer es por sesión. Cuando el WebSocket del wearable se desconecta,
-su buffer se elimina para no conservar memoria innecesaria.
+### 2. Rolling buffer
 
-### 4. Inferencia
+`ECGBuffer` maintains three `collections.deque` objects with
+`maxlen=2500`. Adding a point when the buffer is full removes the oldest point
+before adding the newest one.
 
-`ECGModelRunner` carga `ecg_model.tflite` una sola vez al iniciar el servidor.
-Cada inferencia:
+In point mode, a prediction becomes ready after 2500 accepted points. The
+counter resets after each detection. In packet mode, a complete five-second
+window is appended and classified immediately.
 
-1. convierte las tres señales a float32;
-2. valida forma `(2500,)`;
-3. realiza reshape `(1, 2500, 1)`;
-4. copia cada derivación a un tensor TFLite;
-5. llama `invoke()`;
-6. obtiene las cuatro probabilidades;
-7. selecciona la clase de mayor probabilidad.
+The buffer is created separately for every `session_id`. It is removed when
+the wearable WebSocket disconnects.
 
-TFLite utiliza `num_threads=1` por defecto para mantener la memoria baja y
-el comportamiento estable en Render. En hardware local, esta configuración
-puede ajustarse con `TFLITE_THREADS`.
+### 3. Point broadcast
 
-### 5. Respuesta y visualización
+Before classification, the server copies current buffer values and sends each
+point to dashboards sharing the same `session_id`.
 
-El mensaje de predicción contiene:
+The optional `POINT_STREAM_INTERVAL_SECONDS` setting throttles the complete
+packet point loop. This prevents the server from flooding WebSockets while
+plotting a packet. It does not limit TensorFlow Lite.
+
+### 4. TensorFlow Lite inference
+
+`ECGModelRunner` performs the following work:
+
+1. loads `ecg_model.tflite` during application startup;
+2. creates and stores `input_details` and `output_details`;
+3. validates one-dimensional float32 arrays;
+4. reshapes each array to `(1, 2500, 1)`;
+5. copies tensors into the interpreter;
+6. invokes `invoke()` with one TFLite thread;
+7. reads four softmax probabilities;
+8. selects the class with the highest probability.
+
+The model is compiled once and loaded once. It is not reconstructed for every
+request. A mutex is used because a TFLite interpreter should not be invoked
+concurrently in the same process.
+
+### 5. Prediction response
+
+The server sends:
 
 ```json
 {
@@ -173,262 +209,362 @@ El mensaje de predicción contiene:
 }
 ```
 
-El frontend usa el dashboard WebSocket para:
+The result is sent to the wearable and every dashboard in the same session.
 
-- dibujar las tres derivaciones;
-- mostrar el nombre de la clase detectada;
-- mostrar probabilidades;
-- graficar/mostrar inferencia, mínimo, máximo y promedio;
-- medir fin a fin desde `sent_at_ms` hasta la respuesta.
+## Environment variables
 
-## Diseño de concurrencia y hilos
+### `TFLITE_THREADS`
 
-### Event loop
+Controls TensorFlow Lite CPU thread count.
 
-FastAPI y Uvicorn ejecutan la recepción WebSocket y los broadcasts dentro del
-event loop asincrónico. El loop no debe bloquearse con operaciones de NumPy o
-TFLite.
+- expected value: `1`;
+- purpose: low memory and predictable CPU use;
+- when to change: increase only if profiling shows that the instance has spare
+  CPU and memory.
+
+The server sets this in `ECGModelRunner`.
+
+### `POINT_STREAM_INTERVAL_SECONDS`
+
+Controls packet-mode delay between broadcasts of consecutive ECG points.
+
+- expected value: `0.002`;
+- at 500 Hz, a real window lasts 5 seconds;
+- `0.002` seconds between 2500 points approximates the sample cadence;
+- use `0` for faster simulated streaming.
+
+This setting is used only for plotting/throttling. It is not the inference
+interval. Classification begins after each complete window.
+
+### `CORS_ORIGINS`
+
+Controls HTTP CORS origins.
+
+- Docker Compose default: `*`;
+- Render dashboard is same-origin, so CORS is not required by the dashboard;
+- for a separate frontend, set an explicit domain instead of `*`;
+- multiple origins can be comma separated.
+
+Example:
+
+```text
+CORS_ORIGINS=https://frontend.example.com
+```
+
+### `PORT`
+
+Set automatically by Render.
+
+The Dockerfile runs Uvicorn with:
+
+```text
+--port ${PORT:-8000}
+```
+
+Do not set `PORT` manually unless using a custom deployment platform.
+
+## Threading and concurrency model
+
+### Uvicorn event loop
+
+FastAPI and Uvicorn handle WebSocket receive and JSON messages in an
+asynchronous event loop. Network operations and broadcasts are designed to
+yield between operations.
 
 ### Thread pool
 
-Las llamadas:
+CPU-bound work is submitted with Starlette's `run_in_threadpool`:
 
-- `run_prediction(...)`;
-- `runner.predict(...)`;
-- la inferencia HTTP de `/predict`.
+- `run_prediction`;
+- `ECGModelRunner.predict`;
+- HTTP `/predict`.
 
-se ejecutan mediante `run_in_threadpool`. Así, operaciones CPU-bound no bloquean
-el envío de eventos WebSocket.
+This prevents TensorFlow Lite CPU work from blocking WebSocket event handling.
 
-### Lock del intérprete
+### TFLite lock
 
-`ECGModelRunner` contiene un `threading.Lock`. El Interpreter TFLite puede ser
-invocado desde varios requests concurrentes, pero el mismo intérprete no debe
-ejecutarse simultáneamente. El lock serializa `set_tensor`, `invoke()` y
-`get_tensor`.
+`ECGModelRunner` contains a `threading.Lock`. The lock wraps tensor copy,
+`invoke()`, and output retrieval. It prevents concurrent requests from
+mutating the same interpreter state.
 
-### Un solo hilo TFLite
+### Single Uvicorn worker
 
-El Dockerfile define `TFLITE_THREADS=1`. Esto reduce consumo de memoria y evita
-contención entre threads en el plan gratuito de 512 MB.
+The container starts one Uvicorn worker. Multiple workers would:
 
-### Un solo proceso Uvicorn
+- allocate multiple copies of the model;
+- increase memory consumption;
+- duplicate session state;
+- interfere with accurate latency measurements.
 
-El servidor inicia `--workers 1`. Multiples procesos duplicarían el modelo,
-la memoria y los buffers. Una instancia mantiene aproximadamente el mismo
-modelo TFLite cargado una sola vez.
+### Single TFLite thread
 
-## Clases principales
+The deployment starts with one TFLite CPU thread. This is a deliberate trade:
+memory and predictability are prioritized over higher local throughput.
 
-### `ECGModelRunner`
+## Latency metrics
 
-Ubicación: `app/model_runner.py`.
+![ECG latency metrics diagram](docs/latency_metrics.svg)
 
-- carga el modelo desde `model/ecg_model.tflite`;
-- obtiene los detalles de entrada y salida;
-- valida las tres derivaciones;
-- bloquea el intérprete durante la inferencia;
-- normaliza probabilidades;
-- devuelve clase, índice y probabilidades.
+### `inference_ms`
 
-### `ECGBuffer`
+Measured inside `run_prediction`:
 
-Ubicación: `app/main.py`.
+```text
+invoke() + tensor output retrieval
+```
 
-- administra los últimos 2500 puntos por derivación;
-- activa cada detección en el modo punto;
-- conserva de forma independiente el estado de cada `session_id`.
+This represents algorithm/model latency and is the primary Sunqui detection
+latency metric.
 
-### `ConnectionManager`
+### `end_to_end_ms`
 
-- registra dashboards por sesión;
-- elimina conexiones caídas;
-- transmite puntos y predicciones a todos los dashboards de una sesión.
+Measured by subtracting `sent_at_ms`, sent by the wearable, from the server
+response time:
 
-### FastAPI app
+```text
+end_to_end_ms = server_response_ms - sent_at_ms
+```
 
-Expone:
+It includes network latency, WebSocket handling, buffer work, and inference.
 
-- `GET /`: dashboard.
-- `GET /health`: estado del servidor.
-- `GET /metrics`: estadísticas JSON.
-- `POST /predict`: inferencia HTTP.
-- `WS /ws/wearable/{session_id}`: entrada de datos.
-- `WS /ws/dashboard/{session_id}`: salida hacia frontend.
+Example: if the laptop sets `sent_at_ms` at 12:00:00.000 and Render finishes
+the prediction at 12:00:02.437, `end_to_end_ms` is approximately 2437 ms.
 
-## Mediciones de latencia
+In packet mode, `sent_at_ms` is recorded immediately before the complete 2500
+point packet is sent. In point mode, it is recorded immediately before the
+500 Hz stream starts. Therefore, point mode includes the time needed to collect
+the complete 2500-point window, approximately five seconds, even if inference
+itself takes only 10 ms.
 
-El proyecto Sunqui puede medir:
+The metric is useful for measuring the complete system, but it is not a pure
+CPU or TensorFlow Lite benchmark.
 
-- `inference_ms`: tiempo que consume TFLite desde `invoke()` hasta obtener la
-  salida. Esta es la latencia principal del algoritmo de detección.
-- `end_to_end_ms`: tiempo desde `sent_at_ms` del wearable hasta que el servidor
-  completa la predicción. Incluye la red, el buffer y la inferencia.
-- tiempo de graficación: medido visualmente o desde el frontend como apoyo.
+| Metric | Does it include network? | Does it include 5-second buffering? | Does it include TFLite inference? |
+|---|---:|---:|---:|
+| `inference_ms` | No | No | Yes |
+| `end_to_end_ms` | Yes | Yes | Yes |
+| Average, minimum, maximum | Depends on source metric | Depends on source metric | Depends on source metric |
 
-`GET /metrics` devuelve promedio, mínimo, máximo y últimas predicciones.
-Mantiene una cola de hasta 100 mediciones.
+For the most comparable CPU algorithm measurements:
 
-La medición `end_to_end_ms` necesita relojes sincronizados si el cliente y el
-servidor están en equipos distintos. Para medir latencia de red local es mejor
-usar Docker o ejecutar ambos equipos en la misma red. En producción, la
-sincronización NTP reduce sesgos, aunque no garantiza una medición perfecta.
+- keep inference and dashboard on the same server;
+- use the same Render region;
+- exclude Render cold-start time;
+- repeat at least 20 to 100 windows;
+- compare median and P95, not only average.
 
-## Ejecutar con Docker en Windows
+Clocks must be synchronized for accurate end-to-end measurements. A laptop and
+Render server with unsynchronized system clocks can produce an inaccurate or
+negative value. Windows Time and NTP synchronization are recommended.
 
-Desde la carpeta raíz del repositorio:
+### Metrics endpoint
+
+`GET /metrics` returns:
+
+- inference count;
+- inference average, minimum, and maximum;
+- end-to-end average, minimum, and maximum;
+- the latest 100 prediction records.
+
+The frontend refreshes the metrics endpoint once per second.
+
+## Browser dashboard
+
+Open:
+
+```text
+http://localhost:8000/?session=demo
+https://YOUR-SERVICE.onrender.com/?session=demo
+```
+
+The dashboard:
+
+- opens `/ws/dashboard/{session}`;
+- draws `I`, `II`, and `aVR`;
+- maintains 2500 points per lead;
+- shows detected class and probabilities;
+- displays average/minimum/maximum inference time;
+- displays average end-to-end time;
+- shows recent prediction records.
+
+The dashboard is intentionally dependency-free JavaScript and CSS. It does not
+need a separate frontend build or Node.js deployment.
+
+## HTTP endpoints
+
+| Endpoint | Method | Purpose |
+|---|---|---|
+| `/` | GET | ECG and latency dashboard |
+| `/health` | GET | Container health check |
+| `/metrics` | GET | Latency and prediction JSON |
+| `/predict` | POST | Direct TFLite inference |
+| `/docs` | GET | Swagger/OpenAPI UI |
+| `/ws/wearable/{session}` | WS | Wearable input |
+| `/ws/dashboard/{session}` | WS | Frontend output |
+
+Direct HTTP prediction body:
+
+```json
+{
+  "I": [2500 numbers],
+  "II": [2500 numbers],
+  "aVR": [2500 numbers]
+}
+```
+
+## Local Docker deployment
+
+From `ECG_Server`:
 
 ```powershell
-cd ECG_Server
 docker compose up --build
 ```
 
-Abra:
+Open:
 
-- dashboard: `http://localhost:8000`;
-- prueba: `http://localhost:8000/?session=docker-demo`;
-- Swagger: `http://localhost:8000/docs`;
-- salud: `http://localhost:8000/health`;
-- métricas: `http://localhost:8000/metrics`.
+```text
+http://localhost:8000/
+http://localhost:8000/docs
+http://localhost:8000/health
+http://localhost:8000/metrics
+```
 
-Docker Compose inicia el servidor y luego el cliente automáticamente.
-El simulador enviará 20 ventanas desde `ECG_Client/test_signals`.
-
-Para detener y eliminar contenedores:
+Stop and remove containers:
 
 ```powershell
 docker compose down
 ```
 
-Para ejecutar solo el servidor:
+Build only:
 
 ```powershell
-cd ECG_Server
-docker compose up --build ecg-server
+docker build -t ecg-server .
+docker run --rm -p 8000:8000 --env TFLITE_THREADS=1 ecg-server
 ```
 
-## Ejecutar el cliente por separado
+## Render deployment with Docker
 
-Localmente:
+Create a Render Web Service:
+
+| Field | Value |
+|---|---|
+| Repository | GitHub repository |
+| Language/Runtime | Docker |
+| Branch | `main` |
+| Root Directory | `ECG_Server` |
+| Dockerfile Path | `Dockerfile` |
+| Instance | Free |
+| Health Check Path | `/health` |
+
+Render environment variables:
+
+| Key | Value |
+|---|---|
+| `TFLITE_THREADS` | `1` |
+| `POINT_STREAM_INTERVAL_SECONDS` | `0.002` |
+
+Do not configure a Build Command or Start Command manually. Render provides
+`PORT`, and the Dockerfile starts Uvicorn with that port.
+
+Expected public URLs:
+
+```text
+Dashboard:
+https://YOUR-SERVICE.onrender.com/?session=demo
+
+Health:
+https://YOUR-SERVICE.onrender.com/health
+
+Wearable WebSocket:
+wss://YOUR-SERVICE.onrender.com/ws/wearable/demo
+
+Dashboard WebSocket:
+wss://YOUR-SERVICE.onrender.com/ws/dashboard/demo
+```
+
+The free instance can sleep when idle. The first request after sleep includes
+container startup time and must not be counted as algorithm detection latency.
+Warm the instance before collecting results.
+
+## Running the wearable client
+
+The laptop client is in `ECG_Client`. Docker is not required.
 
 ```powershell
-cd ECG_Client
+cd "C:\Users\juanz\Desktop\Universidad\ECG_classification\ECG_Client"
 python -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
+python wearable_simulator.py --server wss://YOUR-SERVICE.onrender.com --session demo --repeat 20
+```
+
+Complete packet mode:
+
+```powershell
+python wearable_simulator.py --server wss://YOUR-SERVICE.onrender.com --session demo --mode packet --repeat 20 --interval 5
+```
+
+Point-at-500-Hz mode:
+
+```powershell
+python wearable_simulator.py --server wss://YOUR-SERVICE.onrender.com --session demo --mode point --repeat 20 --sample-rate 500
+```
+
+For local server testing:
+
+```powershell
 python wearable_simulator.py --server ws://localhost:8000 --session demo --repeat 20
 ```
 
-En modo ventanas completas:
+## Upload to GitHub
+
+If GitHub CLI is installed:
 
 ```powershell
-python wearable_simulator.py --server ws://localhost:8000 --session demo --mode packet --repeat 20 --interval 5
-```
-
-En modo punto a punto a 500 Hz:
-
-```powershell
-python wearable_simulator.py --server ws://localhost:8000 --session demo --mode point --repeat 20 --sample-rate 500
-```
-
-Como contenedor Docker independiente:
-
-```powershell
-cd ECG_Client
-docker build -t ecg-client .
-docker run --rm ecg-client
-```
-
-Para un servidor que no esté en la misma red Docker, cambie el argumento:
-
-```powershell
-docker run --rm ecg-client python wearable_simulator.py --server wss://SU-SERVICIO.onrender.com --session demo --repeat 20
-```
-
-## Deploy directo en Render con Docker
-
-1. Suba el repositorio a GitHub.
-2. En Render seleccione **New > Blueprint**.
-3. Seleccione el repositorio.
-4. Render encontrará `ECG_Server/render.yaml`.
-5. Cree el servicio web.
-
-Si usa Render manualmente:
-
-- runtime: Docker;
-- root directory: `ECG_Server`;
-- Dockerfile: `Dockerfile`;
-- health check: `/health`;
-- variables:
-  - `TFLITE_THREADS=1`;
-  - `POINT_STREAM_INTERVAL_SECONDS=0.002`.
-
-Render agregará automáticamente `PORT`; el Dockerfile lo usa.
-El plan gratuito puede dormir el servicio por inactividad. La primera conexión
-puede incluir latencia de arranque y no debe contabilizarse como tiempo del
-algoritmo.
-
-La URL WebSocket será `wss://SU-SERVICIO.onrender.com`.
-
-## Subir el proyecto a GitHub
-
-Ejecute desde la carpeta raíz `ECG_classification` en PowerShell.
-
-### Repositorio nuevo desde GitHub CLI
-
-Si tiene GitHub CLI y ya inició sesión:
-
-```powershell
+cd "C:\Users\juanz\Desktop\Universidad\ECG_classification"
 gh auth login
 gh repo create ECG_classification --public --source=. --remote=origin --push
 ```
 
-### Repositorio creado manualmente en GitHub
-
-Primero cree un repositorio vacío en GitHub, sin README ni .gitignore.
-Luego copie y pegue:
+If you create an empty repository manually on GitHub:
 
 ```powershell
+cd "C:\Users\juanz\Desktop\Universidad\ECG_classification"
 git init
 git add .
-git commit -m "Add Dockerized ECG latency test server and wearable client"
+git commit -m "Add Dockerized ECG latency test server and local wearable client"
 git branch -M main
-git remote add origin https://github.com/SU_USUARIO/SU_REPOSITORIO.git
+git remote add origin https://github.com/YOUR_USER/YOUR_REPOSITORY.git
 git push -u origin main
 ```
 
-Si ya inicializó Git:
+If Git was already initialized:
 
 ```powershell
 git add ECG_Server ECG_Client
-git commit -m "Add Dockerized ECG latency test server and wearable client"
+git commit -m "Add Dockerized ECG latency test server and local wearable client"
 git branch -M main
 git push -u origin main
 ```
 
-## Solución de problemas
+## Troubleshooting
 
-- `Cannot connect to Docker daemon`: abra Docker Desktop.
-- `Address already in use`: cambie `8000:8000` a `8080:8000`.
-- `Session cannot display prediction`: abra dashboard con el mismo `session_id`.
-- `Modo point no recibe predicción`: son necesarias 2500 muestras nuevas.
-- `TFLite no carga`: confirme `ECG_Server/model/ecg_model.tflite`.
-- `Pruebas lentas en Render`: espere el primer arranque y excluya la cola de sueño.
-- `Fin a fin negativo`: sincronice la hora de la laptop con Windows o NTP.
+- Docker daemon unavailable: start Docker Desktop.
+- Server port occupied: use `-p 8080:8000`.
+- `TFLite model not found`: verify `ECG_Server/model/ecg_model.tflite`.
+- No prediction in point mode: 2500 new points are required.
+- Dashboard has no points: verify that both WebSocket sessions match.
+- Render cold start: first request is startup latency, not detection latency.
+- Negative end-to-end latency: synchronize laptop/server clocks with NTP.
+- WebSocket disconnect behind Render: verify `wss://`, not `ws://`.
 
-## Dependencias principales
+## Included files
 
-Servidor:
-
-- FastAPI;
-- Uvicorn;
-- NumPy;
-- TensorFlow Lite Runtime;
-- WebSockets.
-
-Docker:
-
-- Python 3.11 slim;
-- proceso único Uvicorn;
-- un intérprete TFLite;
-- un hilo TFLite.
+- `app/main.py`: FastAPI routes, WebSockets, rolling buffers, dashboard,
+  metrics, and broadcast manager.
+- `app/model_runner.py`: TFLite loading, input validation, locking, prediction,
+  and class/probability mapping.
+- `model/ecg_model.tflite`: deployment model.
+- `Dockerfile`: server container.
+- `docker-compose.yml`: optional local server container.
+- `render.yaml`: Render Docker deployment configuration.

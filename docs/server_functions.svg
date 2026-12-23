@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000" viewBox="0 0 1600 1000">
+  <defs>
+    <marker id="arrow" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto">
+      <path d="M0,0 L12,6 L0,12 z" fill="#64748b"/>
+    </marker>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%">
+      <feDropShadow dx="0" dy="5" stdDeviation="8" flood-opacity="0.16"/>
+    </filter>
+    <style>
+      .title { font: 700 34px sans-serif; fill: #0f172a; }
+      .subtitle { font: 16px sans-serif; fill: #475569; }
+      .box-title { font: 700 20px sans-serif; fill: #0f172a; }
+      .box-text { font: 15px sans-serif; fill: #334155; }
+      .small { font: 13px sans-serif; fill: #64748b; }
+      .endpoint { font: 700 14px monospace; fill: #0369a1; }
+      .metric { font: 700 16px monospace; fill: #065f46; }
+    </style>
+  </defs>
+
+  <rect width="1600" height="1000" fill="#f8fafc"/>
+  <text x="800" y="58" text-anchor="middle" class="title">Servidor ECG Sunqui — funciones y flujo de datos</text>
+  <text x="800" y="88" text-anchor="middle" class="subtitle">Medicion de latencia del algoritmo: Wearable → FastAPI → TensorFlow Lite → Dashboard</text>
+
+  <!-- Wearable -->
+  <g filter="url(#shadow)">
+    <rect x="40" y="150" width="230" height="180" rx="18" fill="#ecfeff" stroke="#0891b2" stroke-width="3"/>
+    <text x="155" y="188" text-anchor="middle" class="box-title">ECG_Client</text>
+    <text x="155" y="215" text-anchor="middle" class="small">Wearable simulado en la laptop</text>
+    <text x="155" y="250" text-anchor="middle" class="box-text">test_signals.npz</text>
+    <text x="155" y="278" text-anchor="middle" class="box-text">I, II, aVR — 2500 puntos</text>
+    <text x="155" y="306" text-anchor="middle" class="box-text">packet o point @ 500 Hz</text>
+  </g>
+
+  <!-- WebSocket input -->
+  <g filter="url(#shadow)">
+    <rect x="350" y="150" width="290" height="180" rx="18" fill="#eff6ff" stroke="#2563eb" stroke-width="3"/>
+    <text x="495" y="188" text-anchor="middle" class="box-title">Entrada WebSocket</text>
+    <text x="495" y="218" text-anchor="middle" class="endpoint">/ws/wearable/{session_id}</text>
+    <text x="495" y="255" text-anchor="middle" class="box-text">Recibe JSON</text>
+    <text x="495" y="283" text-anchor="middle" class="box-text">Adjunta sent_at_ms</text>
+    <text x="495" y="311" text-anchor="middle" class="box-text">Valida packet / point</text>
+  </g>
+
+  <!-- Buffer -->
+  <g filter="url(#shadow)">
+    <rect x="720" y="150" width="270" height="180" rx="18" fill="#f5f3ff" stroke="#7c3aed" stroke-width="3"/>
+    <text x="855" y="188" text-anchor="middle" class="box-title">ECGBuffer</text>
+    <text x="855" y="218" text-anchor="middle" class="small">Una instancia por session_id</text>
+    <text x="855" y="250" text-anchor="middle" class="box-text">deque I: 2500</text>
+    <text x="855" y="278" text-anchor="middle" class="box-text">deque II: 2500</text>
+    <text x="855" y="306" text-anchor="middle" class="box-text">deque aVR: 2500</text>
+  </g>
+
+  <!-- TFLite -->
+  <g filter="url(#shadow)">
+    <rect x="1070" y="150" width="490" height="180" rx="18" fill="#ecfdf5" stroke="#059669" stroke-width="3"/>
+    <text x="1315" y="188" text-anchor="middle" class="box-title">ECGModelRunner + TensorFlow Lite</text>
+    <text x="1315" y="220" text-anchor="middle" class="box-text">Carga ecg_model.tflite una sola vez al iniciar</text>
+    <text x="1315" y="248" text-anchor="middle" class="box-text">Validación float32: shape (1, 2500, 1)</text>
+    <text x="1315" y="276" text-anchor="middle" class="box-text">Interpreter.invoke() + threading.Lock</text>
+    <text x="1315" y="304" text-anchor="middle" class="metric">4 probabilidades: SR, AFIB, ST, SB</text>
+  </g>
+
+  <!-- Arrows -->
+  <path d="M270 240 H350" fill="none" stroke="#64748b" stroke-width="4" marker-end="url(#arrow)"/>
+  <path d="M640 240 H720" fill="none" stroke="#64748b" stroke-width="4" marker-end="url(#arrow)"/>
+  <path d="M990 240 H1070" fill="none" stroke="#64748b" stroke-width="4" marker-end="url(#arrow)"/>
+
+  <!-- HTTP API -->
+  <g filter="url(#shadow)">
+    <rect x="40" y="430" width="370" height="210" rx="18" fill="#fff7ed" stroke="#ea580c" stroke-width="3"/>
+    <text x="225" y="468" text-anchor="middle" class="box-title">API HTTP</text>
+    <text x="225" y="504" text-anchor="middle" class="endpoint">GET /health</text>
+    <text x="225" y="534" text-anchor="middle" class="endpoint">GET /metrics</text>
+    <text x="225" y="564" text-anchor="middle" class="endpoint">POST /predict</text>
+    <text x="225" y="594" text-anchor="middle" class="small">Estado, métricas e inferencia directa</text>
+  </g>
+
+  <!-- Dashboard server page -->
+  <g filter="url(#shadow)">
+    <rect x="470" y="430" width="430" height="210" rx="18" fill="#fef2f2" stroke="#dc2626" stroke-width="3"/>
+    <text x="685" y="468" text-anchor="middle" class="box-title">Frontend integrado</text>
+    <text x="685" y="498" text-anchor="middle" class="endpoint">GET /  → HTMLResponse(DASHBOARD_HTML)</text>
+    <text x="685" y="530" text-anchor="middle" class="box-text">HTML + CSS + JavaScript dentro de main.py</text>
+    <text x="685" y="560" text-anchor="middle" class="box-text">Canvas para I, II y aVR</text>
+    <text x="685" y="588" text-anchor="middle" class="box-text">Alojado dentro del contenedor FastAPI</text>
+  </g>
+
+  <!-- Dashboard WebSocket -->
+  <g filter="url(#shadow)">
+    <rect x="960" y="430" width="600" height="210" rx="18" fill="#eff6ff" stroke="#2563eb" stroke-width="3"/>
+    <text x="1260" y="468" text-anchor="middle" class="box-title">ConnectionManager + salida al frontend</text>
+    <text x="1260" y="500" text-anchor="middle" class="endpoint">/ws/dashboard/{session_id}</text>
+    <text x="1260" y="536" text-anchor="middle" class="box-text">Emite point: una muestra para cada derivación</text>
+    <text x="1260" y="566" text-anchor="middle" class="box-text">Emite prediction: clase, probabilidades y tiempos</text>
+    <text x="1260" y="596" text-anchor="middle" class="box-text">Una sesion evita mezclar varios wearables</text>
+  </g>
+
+  <!-- Metrics -->
+  <g filter="url(#shadow)">
+    <rect x="180" y="730" width="1240" height="180" rx="18" fill="#f0fdf4" stroke="#16a34a" stroke-width="3"/>
+    <text x="800" y="768" text-anchor="middle" class="box-title">Medicion de latencia</text>
+    <text x="420" y="810" text-anchor="middle" class="box-text">inference_ms</text>
+    <text x="420" y="840" text-anchor="middle" class="small">invoke() + lectura de salida TFLite</text>
+    <text x="800" y="810" text-anchor="middle" class="box-text">end_to_end_ms</text>
+    <text x="800" y="840" text-anchor="middle" class="small">sent_at_ms → respuesta completa</text>
+    <text x="1180" y="810" text-anchor="middle" class="box-text">Estadisticas /metrics</text>
+    <text x="1180" y="840" text-anchor="middle" class="small">promedio, min, max y últimas 100 muestras</text>
+  </g>
+
+  <!-- Function arrows -->
+  <path d="M225 640 V730" fill="none" stroke="#64748b" stroke-width="4" marker-end="url(#arrow)"/>
+  <path d="M685 640 V730" fill="none" stroke="#64748b" stroke-width="4" marker-end="url(#arrow)"/>
+  <path d="M1260 640 V730" fill="none" stroke="#64748b" stroke-width="4" marker-end="url(#arrow)"/>
+  <path d="M1315 330 V400 H685 V430" fill="none" stroke="#64748b" stroke-width="4" marker-end="url(#arrow)"/>
+  <path d="M990 240 V390 H1260 V430" fill="none" stroke="#64748b" stroke-width="4" marker-end="url(#arrow)"/>
+</svg>
