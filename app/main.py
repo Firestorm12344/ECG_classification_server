@@ -1,7 +1,7 @@
 import asyncio
 import os
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from collections import deque
 from typing import Deque
 
@@ -96,7 +96,7 @@ async function refreshMetrics(){
     inferAvg.textContent=ms(m.inference.avg_ms);inferMin.textContent=ms(m.inference.min_ms);inferMax.textContent=ms(m.inference.max_ms);e2eAvg.textContent=ms(m.end_to_end.avg_ms);
     const latest=(m.last_received||{})[session];
     if(latest){
-      window.lastReceivedAt=latest.received_at;
+      window.lastReceivedAt=latest.received_at_peru||latest.received_at;
     }
     const rows=[...m.recent_predictions].sort((a,b)=>{
       const ai=Number.isInteger(a.packet_index)?a.packet_index:-1;
@@ -141,7 +141,7 @@ setInterval(()=>{
   refreshMetrics();
   if(lastPacketTime && Date.now()-lastPacketTime>8000){
     const last=window.lastReceivedAt
-      ?` — última muestra: ${window.lastReceivedAt} UTC`
+      ?` — última muestra: ${window.lastReceivedAt} (Perú)`
       :'';
     status.textContent=`Servidor conectado — sin nuevos paquetes desde hace más de 8 s${last}`;
   }
@@ -248,12 +248,17 @@ last_received: dict[str, dict] = {}
 
 
 def received_timestamp(received_at_ms: float) -> dict:
+    received_utc = datetime.fromtimestamp(
+        received_at_ms / 1000,
+        tz=timezone.utc,
+    )
+    received_peru = received_utc.astimezone(
+        timezone(timedelta(hours=-5))
+    )
     return {
         "received_at_ms": round(received_at_ms, 3),
-        "received_at": datetime.fromtimestamp(
-            received_at_ms / 1000,
-            tz=timezone.utc,
-        ).isoformat(timespec="milliseconds"),
+        "received_at": received_utc.isoformat(timespec="milliseconds"),
+        "received_at_peru": received_peru.isoformat(timespec="milliseconds"),
     }
 
 

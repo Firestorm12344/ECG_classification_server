@@ -569,8 +569,9 @@ Example:
 {
   "last_received": {
     "ecg-esp32": {
-      "received_at_ms": 1766510000123.456,
+      "received_at_ms": 1798135837581.0,
       "received_at": "2026-12-24T18:10:37.581000+00:00",
+      "received_at_peru": "2026-12-24T13:10:37.581000-05:00",
       "packet_index": 10,
       "point_index": 2499
     }
@@ -580,8 +581,9 @@ Example:
 
 `received_at_ms` is epoch time measured by the server when it broadcasts the
 last point. `received_at` is the equivalent ISO 8601 date and time in UTC.
-These values identify the final sample seen by the server. They are process-local
-and reset after a Render redeploy or restart.
+`received_at_peru` is the equivalent ISO 8601 date and time in Peru, using
+UTC-5 year-round. These values identify the final sample seen by the server.
+They are process-local and reset after a Render redeploy or restart.
 
 The frontend refreshes the metrics endpoint once per second.
 
