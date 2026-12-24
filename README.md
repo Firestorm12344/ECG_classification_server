@@ -561,6 +561,25 @@ negative value. Windows Time and NTP synchronization are recommended.
 - inference average, minimum, and maximum;
 - end-to-end average, minimum, and maximum;
 - the latest 100 prediction records.
+- the last received point for each session.
+
+Example:
+
+```json
+{
+  "last_received": {
+    "ecg-esp32": {
+      "received_at_ms": 1766510000123.456,
+      "packet_index": 10,
+      "point_index": 2499
+    }
+  }
+}
+```
+
+`received_at_ms` is epoch time measured by the server when it broadcasts the
+last point. It identifies the final sample seen by the server. This value is
+process-local and resets after a Render redeploy or restart.
 
 The frontend refreshes the metrics endpoint once per second.
 

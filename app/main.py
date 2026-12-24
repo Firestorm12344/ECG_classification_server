@@ -86,6 +86,12 @@ async function refreshMetrics(){
   try{
     const r=await fetch('/metrics'),m=await r.json();
     const ms=v=>v==null?'—':v.toFixed(1)+' ms';
+    const formatReceived=v=>{
+      if(!v)return 'sin datos';
+      return new Date(v).toLocaleTimeString([],{
+        hour:'2-digit',minute:'2-digit',second:'2-digit',fractionalSecondDigits:3
+      });
+    };
     inferAvg.textContent=ms(m.inference.avg_ms);inferMin.textContent=ms(m.inference.min_ms);inferMax.textContent=ms(m.inference.max_ms);e2eAvg.textContent=ms(m.end_to_end.avg_ms);
     const rows=[...m.recent_predictions].sort((a,b)=>{
       const ai=Number.isInteger(a.packet_index)?a.packet_index:-1;
@@ -107,7 +113,10 @@ ws.onmessage=e=>{
   const r=JSON.parse(e.data);
   if(r.type==='point'){
     lastPacketTime=Date.now();
-    status.textContent='Recibiendo señales';
+    const received=r.received_at_ms
+      ?formatReceived(r.received_at_ms)
+      :formatReceived(Date.now());
+    status.textContent=`Recibiendo señales — última muestra: ${received}`;
     ['I','II','aVR'].forEach(k=>{leads[k].push(r[k]);if(leads[k].length>limit)leads[k].shift();});
     draw();
   }
@@ -125,8 +134,8 @@ ws.onmessage=e=>{
 };
 setInterval(()=>{
   refreshMetrics();
-  if(lastPacketTime && Date.now()-lastPacketTime>15000){
-    status.textContent='Servidor conectado — sin nuevos paquetes';
+  if(lastPacketTime && Date.now()-lastPacketTime>8000){
+    status.textContent='Servidor conectado — sin nuevos paquetes desde hace más de 8 s';
   }
 },1000);refreshMetrics();
 </script>
@@ -227,6 +236,7 @@ buffers: dict[str, ECGBuffer] = {}
 inference_history: Deque[float] = deque(maxlen=100)
 end_to_end_history: Deque[float] = deque(maxlen=100)
 prediction_history: deque = deque(maxlen=100)
+last_received: dict[str, dict] = {}
 
 
 def buffer_for(session_id: str) -> ECGBuffer:
@@ -267,6 +277,7 @@ async def metrics():
         "inference": stats(inference_history),
         "end_to_end": stats(end_to_end_history),
         "recent_predictions": list(prediction_history),
+        "last_received": dict(last_received),
     }
 
 
@@ -371,12 +382,19 @@ async def predict_binary(
         float(os.getenv("POINT_STREAM_INTERVAL_SECONDS", "0.002")),
     )
     for index in range(SAMPLE_COUNT):
+        received_at_ms = time.time_ns() / 1_000_000
+        last_received[session_id] = {
+            "received_at_ms": round(received_at_ms, 3),
+            "packet_index": packet_index,
+            "point_index": index,
+        }
         await manager.broadcast(
             session_id,
             {
                 "type": "point",
                 "packet_index": packet_index,
                 "index": index,
+                "received_at_ms": round(received_at_ms, 3),
                 "I": float(i[index]),
                 "II": float(ii[index]),
                 "aVR": float(avr[index]),
@@ -448,12 +466,19 @@ async def wearable(websocket: WebSocket, session_id: str):
                     continue
 
                 for index in range(SAMPLE_COUNT):
+                    received_at_ms = round(time.time_ns() / 1_000_000, 3)
+                    last_received[session_id] = {
+                        "received_at_ms": received_at_ms,
+                        "packet_index": message.get("packet_index"),
+                        "point_index": index,
+                    }
                     await manager.broadcast(
                         session_id,
                         {
                             "type": "point",
                             "packet_index": message.get("packet_index"),
                             "index": index,
+                            "received_at_ms": received_at_ms,
                             "I": float(i_array[index]),
                             "II": float(ii_array[index]),
                             "aVR": float(avr_array[index]),
@@ -473,12 +498,20 @@ async def wearable(websocket: WebSocket, session_id: str):
                     )
                     continue
 
+                received_at_ms = round(time.time_ns() / 1_000_000, 3)
+                last_received[session_id] = {
+                    "received_at_ms": received_at_ms,
+                    "packet_index": message.get("packet_index"),
+                    "point_index": message.get("index"),
+                }
                 await manager.broadcast(
                     session_id,
                     {
                         "type": "point",
                         "packet_index": message.get("packet_index"),
                         "index": message.get("index"),
+                        "received_at_ms": received_at_ms,
+                        "received_at_ms": round(time.time_ns() / 1_000_000, 3),
                         "I": float(message["I"]),
                         "II": float(message["II"]),
                         "aVR": float(message["aVR"]),
