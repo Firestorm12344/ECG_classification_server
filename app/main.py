@@ -5,7 +5,7 @@ from collections import deque
 from typing import Deque
 
 import numpy as np
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
@@ -307,6 +307,78 @@ async def predict(request: PredictRequest):
         return response
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/predict/binary")
+async def predict_binary(
+    request: Request,
+):
+    body = await request.body()
+    header_size = 12
+
+    if len(body) != header_size + SAMPLE_COUNT * 3 * 4:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"El cuerpo binario debe tener "
+                f"{header_size + SAMPLE_COUNT * 3 * 4} bytes."
+            ),
+        )
+
+    if body[:4] != b"ECG1":
+        raise HTTPException(status_code=422, detail="Magic binario invalido.")
+
+    sample_count = int.from_bytes(body[4:8], "little")
+    if sample_count != SAMPLE_COUNT:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Se esperan {SAMPLE_COUNT} muestras por derivacion.",
+        )
+
+    i_bytes = body[header_size:header_size + SAMPLE_COUNT * 4]
+    ii_bytes = body[
+        header_size + SAMPLE_COUNT * 4:
+        header_size + SAMPLE_COUNT * 8
+    ]
+    avr_bytes = body[
+        header_size + SAMPLE_COUNT * 8:
+        header_size + SAMPLE_COUNT * 12
+    ]
+
+    i = np.frombuffer(i_bytes, dtype="<f4").copy()
+    ii = np.frombuffer(ii_bytes, dtype="<f4").copy()
+    avr = np.frombuffer(avr_bytes, dtype="<f4").copy()
+
+    started = time.perf_counter_ns()
+    result = await run_in_threadpool(runner.predict, i, ii, avr)
+    elapsed_ms = (time.perf_counter_ns() - started) / 1_000_000
+
+    packet_index = int.from_bytes(body[8:12], "little")
+    session_id = request.headers.get("x-session-id", "ecg-esp32")
+    inference_history.append(elapsed_ms)
+    response = {
+        "packet_index": packet_index,
+        "prediction": result,
+        "inference_ms": round(elapsed_ms, 3),
+    }
+    prediction_history.append(response)
+
+    await manager.broadcast(
+        session_id,
+        {
+            "type": "window",
+            "packet_index": packet_index,
+            "I": i.tolist(),
+            "II": ii.tolist(),
+            "aVR": avr.tolist(),
+        },
+    )
+    await manager.broadcast(
+        session_id,
+        {"type": "prediction", **response},
+    )
+
+    return response
 
 
 @app.websocket("/ws/dashboard/{session_id}")
