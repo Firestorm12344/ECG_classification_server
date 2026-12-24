@@ -107,6 +107,12 @@ ws.onmessage=e=>{
     ['I','II','aVR'].forEach(k=>{leads[k].push(r[k]);if(leads[k].length>limit)leads[k].shift();});
     draw();
   }
+  if(r.type==='window'){
+    lastPacketTime=Date.now();
+    status.textContent='Ventana recibida';
+    ['I','II','aVR'].forEach(k=>{leads[k]=r[k].slice(-limit);});
+    draw();
+  }
   if(r.type==='prediction'){
     lastPacketTime=Date.now();
     status.textContent='Predicción recibida';
@@ -128,6 +134,8 @@ class PredictRequest(BaseModel):
     I: list[float] = Field(..., alias="I")
     II: list[float] = Field(..., alias="II")
     aVR: list[float] = Field(..., alias="aVR")
+    session_id: str | None = Field(None, alias="session_id")
+    packet_index: int | None = Field(None, alias="packet_index")
 
     model_config = {"populate_by_name": True}
 
@@ -273,8 +281,29 @@ async def predict(request: PredictRequest):
         result = await run_in_threadpool(runner.predict, i, ii, avr)
         elapsed_ms = (time.perf_counter_ns() - started) / 1_000_000
         inference_history.append(elapsed_ms)
-        response = {"prediction": result, "inference_ms": round(elapsed_ms, 3)}
+        response = {
+            "packet_index": request.packet_index,
+            "prediction": result,
+            "inference_ms": round(elapsed_ms, 3),
+        }
         prediction_history.append(response)
+
+        if request.session_id:
+            await manager.broadcast(
+                request.session_id,
+                {
+                    "type": "window",
+                    "packet_index": request.packet_index,
+                    "I": i.tolist(),
+                    "II": ii.tolist(),
+                    "aVR": avr.tolist(),
+                },
+            )
+            await manager.broadcast(
+                request.session_id,
+                {"type": "prediction", **response},
+            )
+
         return response
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
