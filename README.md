@@ -379,6 +379,34 @@ The server sends:
 
 The result is sent to the wearable and every dashboard in the same session.
 
+### Window counter behavior
+
+The ESP32 uses a monotonic `uint32_t packetIndex`. It starts at zero after a
+reset and is incremented after each completed HTTP transmission:
+
+```cpp
+packetIndex++;
+```
+
+It does not automatically return to zero after reaching 10. A 32-bit counter
+returns to zero only after reaching `0xFFFFFFFF`, or after the ESP32 or the
+selected firmware restarts.
+
+The dashboard sorts received predictions by `packet_index` in descending
+numeric order before displaying the latest 12 records. This prevents arrival
+order or dictionary insertion order from making indices such as `10`, `9`,
+`0`, and `1` appear inconsistent.
+
+If a reset or redeploy occurs, the ESP32 counter and `/metrics` history can
+start or restart independently:
+
+- ESP32 reset: sets `packetIndex` back to zero;
+- Render redeploy/restart: clears process-local `prediction_history`;
+- cold start or instance replacement: dashboard metrics are not durable.
+
+Metrics are in-memory only. They are useful for live testing, but they are not
+a persistent database or a way to prove that the ESP32 has never restarted.
+
 ## Environment variables
 
 ### `TFLITE_THREADS`

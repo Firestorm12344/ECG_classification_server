@@ -87,7 +87,11 @@ async function refreshMetrics(){
     const r=await fetch('/metrics'),m=await r.json();
     const ms=v=>v==null?'—':v.toFixed(1)+' ms';
     inferAvg.textContent=ms(m.inference.avg_ms);inferMin.textContent=ms(m.inference.min_ms);inferMax.textContent=ms(m.inference.max_ms);e2eAvg.textContent=ms(m.end_to_end.avg_ms);
-    const rows=[...m.recent_predictions].reverse().slice(0,12).map(r=>{
+    const rows=[...m.recent_predictions].sort((a,b)=>{
+      const ai=Number.isInteger(a.packet_index)?a.packet_index:-1;
+      const bi=Number.isInteger(b.packet_index)?b.packet_index:-1;
+      return bi-ai;
+    }).slice(0,12).map(r=>{
       const p=r.prediction.probabilities||{};
       return `<tr><td>${r.packet_index??'-'}</td><td><b>${r.prediction.class_name}</b></td><td>${((p.SR||0)*100).toFixed(1)}%</td><td>${((p.AFIB||0)*100).toFixed(1)}%</td><td>${((p.ST||0)*100).toFixed(1)}%</td><td>${((p.SB||0)*100).toFixed(1)}%</td><td>${ms(r.inference_ms)}</td><td>${ms(r.end_to_end_ms)}</td></tr>`;
     }).join('');
