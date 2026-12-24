@@ -1,6 +1,7 @@
 import asyncio
 import os
 import time
+from datetime import datetime, timezone
 from collections import deque
 from typing import Deque
 
@@ -93,6 +94,10 @@ async function refreshMetrics(){
       });
     };
     inferAvg.textContent=ms(m.inference.avg_ms);inferMin.textContent=ms(m.inference.min_ms);inferMax.textContent=ms(m.inference.max_ms);e2eAvg.textContent=ms(m.end_to_end.avg_ms);
+    const latest=(m.last_received||{})[session];
+    if(latest){
+      window.lastReceivedAt=latest.received_at;
+    }
     const rows=[...m.recent_predictions].sort((a,b)=>{
       const ai=Number.isInteger(a.packet_index)?a.packet_index:-1;
       const bi=Number.isInteger(b.packet_index)?b.packet_index:-1;
@@ -135,7 +140,10 @@ ws.onmessage=e=>{
 setInterval(()=>{
   refreshMetrics();
   if(lastPacketTime && Date.now()-lastPacketTime>8000){
-    status.textContent='Servidor conectado — sin nuevos paquetes desde hace más de 8 s';
+    const last=window.lastReceivedAt
+      ?` — última muestra: ${window.lastReceivedAt} UTC`
+      :'';
+    status.textContent=`Servidor conectado — sin nuevos paquetes desde hace más de 8 s${last}`;
   }
 },1000);refreshMetrics();
 </script>
@@ -237,6 +245,16 @@ inference_history: Deque[float] = deque(maxlen=100)
 end_to_end_history: Deque[float] = deque(maxlen=100)
 prediction_history: deque = deque(maxlen=100)
 last_received: dict[str, dict] = {}
+
+
+def received_timestamp(received_at_ms: float) -> dict:
+    return {
+        "received_at_ms": round(received_at_ms, 3),
+        "received_at": datetime.fromtimestamp(
+            received_at_ms / 1000,
+            tz=timezone.utc,
+        ).isoformat(timespec="milliseconds"),
+    }
 
 
 def buffer_for(session_id: str) -> ECGBuffer:
@@ -384,7 +402,7 @@ async def predict_binary(
     for index in range(SAMPLE_COUNT):
         received_at_ms = time.time_ns() / 1_000_000
         last_received[session_id] = {
-            "received_at_ms": round(received_at_ms, 3),
+            **received_timestamp(received_at_ms),
             "packet_index": packet_index,
             "point_index": index,
         }
@@ -468,7 +486,7 @@ async def wearable(websocket: WebSocket, session_id: str):
                 for index in range(SAMPLE_COUNT):
                     received_at_ms = round(time.time_ns() / 1_000_000, 3)
                     last_received[session_id] = {
-                        "received_at_ms": received_at_ms,
+                        **received_timestamp(received_at_ms),
                         "packet_index": message.get("packet_index"),
                         "point_index": index,
                     }
@@ -500,7 +518,7 @@ async def wearable(websocket: WebSocket, session_id: str):
 
                 received_at_ms = round(time.time_ns() / 1_000_000, 3)
                 last_received[session_id] = {
-                    "received_at_ms": received_at_ms,
+                    **received_timestamp(received_at_ms),
                     "packet_index": message.get("packet_index"),
                     "point_index": message.get("index"),
                 }
@@ -511,7 +529,6 @@ async def wearable(websocket: WebSocket, session_id: str):
                         "packet_index": message.get("packet_index"),
                         "index": message.get("index"),
                         "received_at_ms": received_at_ms,
-                        "received_at_ms": round(time.time_ns() / 1_000_000, 3),
                         "I": float(message["I"]),
                         "II": float(message["II"]),
                         "aVR": float(message["aVR"]),
