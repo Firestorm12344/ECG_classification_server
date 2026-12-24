@@ -90,7 +90,7 @@
 
   <path d="M970 895 H1385" fill="none" stroke="#7c3aed" stroke-width="4" marker-end="url(#arrow)"/>
   <rect x="1010" y="855" width="335" height="80" rx="10" fill="#f5f3ff" stroke="#7c3aed"/>
-  <text x="1177" y="885" text-anchor="middle" class="ws">window / point / prediction</text>
+  <text x="1177" y="885" text-anchor="middle" class="ws">2500 point messages + prediction</text>
   <text x="1177" y="913" text-anchor="middle" class="small">broadcast por session_id</text>
 
   <!-- Metrics -->

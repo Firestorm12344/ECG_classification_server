@@ -361,6 +361,26 @@ async def predict_binary(
 
     packet_index = int.from_bytes(body[8:12], "little")
     session_id = request.headers.get("x-session-id", "ecg-esp32")
+
+    stream_interval = max(
+        0,
+        float(os.getenv("POINT_STREAM_INTERVAL_SECONDS", "0.002")),
+    )
+    for index in range(SAMPLE_COUNT):
+        await manager.broadcast(
+            session_id,
+            {
+                "type": "point",
+                "packet_index": packet_index,
+                "index": index,
+                "I": float(i[index]),
+                "II": float(ii[index]),
+                "aVR": float(avr[index]),
+            },
+        )
+        if stream_interval:
+            await asyncio.sleep(stream_interval)
+
     inference_history.append(elapsed_ms)
     response = {
         "packet_index": packet_index,
@@ -369,16 +389,6 @@ async def predict_binary(
     }
     prediction_history.append(response)
 
-    await manager.broadcast(
-        session_id,
-        {
-            "type": "window",
-            "packet_index": packet_index,
-            "I": i.tolist(),
-            "II": ii.tolist(),
-            "aVR": avr.tolist(),
-        },
-    )
     await manager.broadcast(
         session_id,
         {"type": "prediction", **response},

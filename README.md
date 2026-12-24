@@ -148,7 +148,7 @@ WiFiClientSecure client;
 client.setInsecure();
 
 HTTPClient http;
-http.setTimeout(5000);
+http.setTimeout(15000);
 http.begin(client,
            "ecg-classification-server.onrender.com",
            443,
@@ -166,10 +166,41 @@ heap_caps_free(body);
 The server validates the magic value, sample count, and exact body length,
 copies each float32 block into a NumPy array, executes TFLite, and broadcasts:
 
-1. `{"type":"window","I":[...],"II":[...],"aVR":[...]}` to dashboard session
-   `ecg-esp32`;
+1. 2500 `{"type":"point","I":...,"II":...,"aVR":...}` messages to dashboard
+   session `ecg-esp32`, separated by
+   `POINT_STREAM_INTERVAL_SECONDS`;
 2. `{"type":"prediction",...}` to the same dashboard;
 3. the JSON prediction to the ESP32 HTTP response.
+
+The ESP32 buffer contains synthetic P-QRS-T morphology or real ADC readings.
+Synthetic mode may include:
+
+- a reproducible pseudo-random noise term in I, II, and aVR;
+- a slow 12-second respiratory/baseline envelope;
+- per-window amplitude variation.
+
+The server does **not** replace the 2500-point window with a copy of the whole
+canvas. It transmits each index to the dashboard, at approximately 500 Hz:
+
+```text
+2500 samples per window
+2 ms between server broadcasts
+5 seconds per plotted window
+rolling canvas limit: 2500 samples per lead
+```
+
+With each point message, the dashboard:
+
+1. appends `I`, `II`, and `aVR`;
+2. removes the oldest point after the rolling limit is reached;
+3. redraws the canvas;
+4. shows an ECG trace that moves continuously from right to left.
+
+Set `POINT_STREAM_INTERVAL_SECONDS=0` for the fastest possible display
+replay. The recommended value remains `0.002` to approximate a 500 Hz
+acquisition cadence. This interval affects dashboard visualization only; the
+ESP32 continues collecting 500 samples per second into each five-second
+binary window.
 
 ## Complete-window WebSocket packet
 
@@ -524,6 +555,21 @@ The dashboard:
 - displays average end-to-end time;
 - shows recent prediction records.
 
+When a binary window arrives, the server transmits 2500 individual dashboard
+messages rather than replacing the canvas with one complete window. This makes
+the trace scroll continuously point by point:
+
+```json
+{
+  "type": "point",
+  "packet_index": 0,
+  "index": 2499,
+  "I": 0.42,
+  "II": 0.31,
+  "aVR": -0.20
+}
+```
+
 The dashboard is intentionally dependency-free JavaScript and CSS. It does not
 need a separate frontend build or Node.js deployment.
 
@@ -759,7 +805,7 @@ ECGModelRunner.predict()
 Prediction JSON
   |
   +-- HTTP response to the ESP32
-  +-- WebSocket window broadcast to /ws/dashboard/ecg-esp32
+  +-- 2500 WebSocket point broadcasts to /ws/dashboard/ecg-esp32
   +-- WebSocket prediction broadcast to /ws/dashboard/ecg-esp32
   +-- in-memory metrics history
 ```
@@ -932,7 +978,7 @@ git push -u origin main
 - `TFLite model not found`: verify `ECG_Server/model/ecg_model.tflite`.
 - No prediction in point mode: 2500 new points are required.
 - Dashboard has no points: verify that both WebSocket sessions match.
-- ESP32 has no dashboard window: verify `X-Session-ID: ecg-esp32` and open
+- ESP32 has no dashboard points: verify `X-Session-ID: ecg-esp32` and open
   `/?session=ecg-esp32`;
 - Binary window rejected: verify 30,012 bytes, little-endian float32 values,
   magic `ECG1`, sample count `2500`, and exact block sizes;
