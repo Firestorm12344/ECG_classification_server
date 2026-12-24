@@ -268,7 +268,13 @@ async def metrics():
 
 @app.get("/", response_class=HTMLResponse)
 async def dashboard_page():
-    return HTMLResponse(DASHBOARD_HTML)
+    return HTMLResponse(
+        DASHBOARD_HTML,
+        headers={
+            "Cache-Control": "no-store, no-cache, must-revalidate",
+            "Pragma": "no-cache",
+        },
+    )
 
 
 @app.post("/predict")

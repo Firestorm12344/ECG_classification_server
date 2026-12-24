@@ -7,9 +7,12 @@ product and must not be used as a clinical decision tool.
 The server:
 
 - receives three normalized ECG leads: `I`, `II`, and `aVR`;
+- accepts two different physical-device/data-source transports:
+  - the **Sunqui ESP32 device** sends a compact binary window to HTTP;
+  - the **laptop wearable simulator** sends JSON over WebSocket;
 - maintains a rolling 2500-sample buffer for each lead;
 - executes a TensorFlow Lite classifier for 5-second windows;
-- sends every ECG point to a WebSocket dashboard;
+- sends complete ECG windows or individual points to a WebSocket dashboard;
 - reports TensorFlow Lite inference time and wearable-to-server end-to-end time;
 - serves a lightweight browser dashboard for visual latency testing.
 
@@ -49,44 +52,25 @@ separate and runs directly on the laptop/PC acting as the simulated wearable.
 
 ![Server functions diagram](docs/server_functions.svg)
 
-```text
-Laptop / simulated wearable
-          |
-          | WebSocket JSON
-          | complete 5-second packet or individual 500 Hz point
-          v
-ECG_Server
-          |
-          +-- ECGBuffer[session_id]
-          |     ├── I deque,   2500 float32 samples
-          |     ├── II deque,  2500 float32 samples
-          |     └── aVR deque, 2500 float32 samples
-          |
-          +-- ECGModelRunner
-          |     ├── loads ecg_model.tflite once
-          |     ├── allocates tensors once
-          |     ├── serializes concurrent invokes with Lock
-          |     └── returns 4 probabilities
-          |
-          +-- ConnectionManager
-                |
-                | WebSocket dashboard broadcast
-                v
-Browser dashboard
-├── three ECG lead plots
-├── detected class
-├── class probabilities
-├── inference latency
-└── end-to-end latency
-```
+The system has two independent ECG ingestion paths.
 
-The WebSocket channels are:
+| Ingestion path | Device/source | Transport | Payload |
+|---|---|---|---|
+| Physical wearable | ESP32 Sunqui device | HTTPS `POST` | 30,012-byte float32 binary window |
+| Laptop simulation | `ECG_Client/wearable_simulator.py` | WebSocket JSON | Complete packet or individual 500 Hz point |
 
-- wearable input: `/ws/wearable/{session_id}`;
-- dashboard output: `/ws/dashboard/{session_id}`.
+Both paths produce the same normalized server representation:
+`I[2500]`, `II[2500]`, and `aVR[2500]`, all as float32 arrays.
 
-Every session has independent buffers. `session_id` must match on the wearable,
-the dashboard URL, and the dashboard WebSocket.
+The result is classified once by `ECGModelRunner` and broadcast to:
+
+- the device or simulated wearable;
+- every dashboard WebSocket registered under the same `session_id`;
+- the in-memory metrics endpoint `/metrics`.
+
+The dashboard WebSocket channel is `/ws/dashboard/{session_id}`. The laptop
+simulator uses `/ws/wearable/{session_id}`. The session name separates
+independent wearable and dashboard streams.
 
 ## Data format
 
@@ -107,6 +91,85 @@ The CNN expects:
 - `y`: test label for each window.
 
 The test NPZ is kept in `ECG_Client`, not in the server image.
+
+## Sunqui ESP32 binary HTTP window
+
+The physical ESP32 device does not send JSON arrays. It sends one 30,012-byte
+binary window using HTTPS:
+
+```text
+POST /predict/binary
+Content-Type: application/octet-stream
+X-Session-ID: ecg-esp32
+```
+
+The little-endian body layout is:
+
+| Byte range | Size | Field |
+|---|---:|---|
+| `0-3` | 4 bytes | ASCII magic `ECG1` |
+| `4-7` | 4 bytes | `uint32` sample count: `2500` |
+| `8-11` | 4 bytes | `uint32` packet index |
+| `12-10011` | 10,000 bytes | 2500 little-endian float32 values of lead `I` |
+| `10012-20011` | 10,000 bytes | 2500 little-endian float32 values of lead `II` |
+| `20012-30011` | 10,000 bytes | 2500 little-endian float32 values of lead `aVR` |
+
+The ESP32 does not include the arrays in a JSON string. This reduces the payload
+from approximately 65 KB as text to 30,012 bytes of binary data and avoids
+temporary JSON objects inside the ESP32 memory.
+
+Example ESP32 code:
+
+```cpp
+constexpr uint32_t HEADER_SIZE = 12;
+constexpr uint32_t BODY_SIZE =
+    HEADER_SIZE + SAMPLE_COUNT * 3 * sizeof(float);
+
+uint8_t *body =
+    (uint8_t *)heap_caps_malloc(BODY_SIZE, MALLOC_CAP_8BIT);
+
+body[0] = 'E';
+body[1] = 'C';
+body[2] = 'G';
+body[3] = '1';
+
+uint32_t sampleCount = SAMPLE_COUNT;
+uint32_t packetIndex = 0;
+
+memcpy(body + 4, &sampleCount, sizeof(sampleCount));
+memcpy(body + 8, &packetIndex, sizeof(packetIndex));
+memcpy(body + 12, leadI, SAMPLE_COUNT * sizeof(float));
+memcpy(body + 12 + SAMPLE_COUNT * sizeof(float),
+       leadII, SAMPLE_COUNT * sizeof(float));
+memcpy(body + 12 + SAMPLE_COUNT * sizeof(float) * 2,
+       leadAVR, SAMPLE_COUNT * sizeof(float));
+
+WiFiClientSecure client;
+client.setInsecure();
+
+HTTPClient http;
+http.setTimeout(5000);
+http.begin(client,
+           "ecg-classification-server.onrender.com",
+           443,
+           "/predict/binary",
+           true);
+http.addHeader("Content-Type", "application/octet-stream");
+http.addHeader("X-Session-ID", "ecg-esp32");
+
+int status = http.POST(body, BODY_SIZE);
+String response = http.getString();
+http.end();
+heap_caps_free(body);
+```
+
+The server validates the magic value, sample count, and exact body length,
+copies each float32 block into a NumPy array, executes TFLite, and broadcasts:
+
+1. `{"type":"window","I":[...],"II":[...],"aVR":[...]}` to dashboard session
+   `ecg-esp32`;
+2. `{"type":"prediction",...}` to the same dashboard;
+3. the JSON prediction to the ESP32 HTTP response.
 
 ## Complete-window WebSocket packet
 
@@ -139,6 +202,80 @@ The `I`, `II`, and `aVR` arrays must contain exactly 2500 values.
 
 The packet mode sends all points immediately. The point mode is useful for
 simulating the 500 Hz behavior of a wearable and testing WebSocket throughput.
+
+## Laptop wearable simulator: JSON over WebSocket
+
+The laptop client in `ECG_Client/wearable_simulator.py` loads the NPZ test
+dataset and opens a persistent WebSocket:
+
+```text
+wss://YOUR-SERVICE.onrender.com/ws/wearable/demo
+```
+
+For a complete packet:
+
+```json
+{
+  "type": "packet",
+  "packet_index": 0,
+  "sent_at_ms": 1766510000000,
+  "I": [2500 float values],
+  "II": [2500 float values],
+  "aVR": [2500 float values]
+}
+```
+
+For 500 Hz point-at-a-time simulation:
+
+```json
+{
+  "type": "point",
+  "packet_index": 0,
+  "sent_at_ms": 1766510000000,
+  "index": 2499,
+  "I": 0.1,
+  "II": 0.2,
+  "aVR": -0.1
+}
+```
+
+Minimal Python implementation:
+
+```python
+import asyncio
+import json
+import time
+
+import numpy as np
+import websockets
+
+
+async def simulate():
+    data = np.load("test_signals/test_signals.npz")
+    uri = "wss://YOUR-SERVICE.onrender.com/ws/wearable/demo"
+
+    async with websockets.connect(uri, max_size=20_000_000) as websocket:
+        print(await websocket.recv())
+
+        i = data["I"][0].astype(float).tolist()
+        ii = data["II"][0].astype(float).tolist()
+        avr = data["aVR"][0].astype(float).tolist()
+
+        await websocket.send(json.dumps({
+            "type": "packet",
+            "packet_index": 0,
+            "sent_at_ms": time.time_ns() / 1_000_000,
+            "I": i,
+            "II": ii,
+            "aVR": avr,
+        }))
+
+        result = json.loads(await websocket.recv())
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+
+
+asyncio.run(simulate())
+```
 
 ## Processing pipeline
 
@@ -390,6 +527,19 @@ The dashboard:
 The dashboard is intentionally dependency-free JavaScript and CSS. It does not
 need a separate frontend build or Node.js deployment.
 
+When using the Sunqui ESP32, open the dashboard with the session header value:
+
+```text
+https://YOUR-SERVICE.onrender.com/?session=ecg-esp32
+```
+
+When using the laptop simulator, use the same session passed to the process:
+
+```text
+https://YOUR-SERVICE.onrender.com/?session=demo
+python wearable_simulator.py --server wss://YOUR-SERVICE.onrender.com --session demo --mode packet
+```
+
 ## HTTP endpoints
 
 | Endpoint | Method | Purpose |
@@ -397,7 +547,8 @@ need a separate frontend build or Node.js deployment.
 | `/` | GET | ECG and latency dashboard |
 | `/health` | GET | Container health check |
 | `/metrics` | GET | Latency and prediction JSON |
-| `/predict` | POST | Direct TFLite inference |
+| `/predict` | POST | Direct JSON TFLite inference |
+| `/predict/binary` | POST | Sunqui ESP32 30,012-byte float32 window |
 | `/docs` | GET | Swagger/OpenAPI UI |
 | `/ws/wearable/{session}` | WS | Wearable input |
 | `/ws/dashboard/{session}` | WS | Frontend output |
@@ -406,8 +557,13 @@ need a separate frontend build or Node.js deployment.
 
 ![Endpoint call sequence diagram](docs/endpoint_call_sequence.svg)
 
-The system uses HTTP and WebSockets for different jobs. The wearable does not
-call `/predict`; it uses the wearable WebSocket for streaming.
+The system uses HTTP and WebSockets for different jobs:
+
+- the physical Sunqui ESP32 sends binary data through `POST /predict/binary`;
+- the laptop wearable simulator sends JSON through `/ws/wearable/{session}`;
+- the browser receives points and predictions through
+  `/ws/dashboard/{session}`;
+- `/predict` is an additional direct HTTP JSON endpoint for API testing.
 
 ### 1. Deployment starts the server
 
@@ -558,7 +714,7 @@ The prediction is then sent:
 
 ### 9. When `/predict` is called
 
-`POST /predict` is only for direct HTTP testing or external API clients.
+`POST /predict` is a direct JSON API for testing or external API clients.
 
 Example:
 
@@ -573,7 +729,40 @@ Invoke-RestMethod `
 This endpoint does not open a WebSocket or broadcast to dashboards. It executes
 TFLite and returns one JSON prediction.
 
-The wearable simulator does not use this endpoint.
+### 10. When `/predict/binary` is called
+
+The Sunqui ESP32 sends `application/octet-stream` to `/predict/binary`. The
+server does not treat this body as JSON.
+
+The call sequence is:
+
+```text
+ESP32
+  |
+  | POST /predict/binary
+  | X-Session-ID: ecg-esp32
+  | Content-Type: application/octet-stream
+  v
+FastAPI binary validation
+  |
+  +-- validate ECG1 magic
+  +-- validate 2500 samples
+  +-- validate exact 30012-byte body
+  |
+  v
+NumPy float32 arrays: I, II, aVR
+  |
+  v
+ECGModelRunner.predict()
+  |
+  v
+Prediction JSON
+  |
+  +-- HTTP response to the ESP32
+  +-- WebSocket window broadcast to /ws/dashboard/ecg-esp32
+  +-- WebSocket prediction broadcast to /ws/dashboard/ecg-esp32
+  +-- in-memory metrics history
+```
 
 ### Endpoint summary table
 
@@ -583,6 +772,7 @@ The wearable simulator does not use this endpoint.
 | `GET /health` | Render or monitor | Periodic health polling | Verify server process |
 | `GET /metrics` | Dashboard JavaScript | Once per second | Read metric histories |
 | `POST /predict` | HTTP API client | Per direct test request | Direct TFLite inference |
+| `POST /predict/binary` | Sunqui ESP32 | One window per 5 seconds | Binary TFLite inference and dashboard broadcast |
 | `GET /docs` | Browser/user | On demand | Swagger documentation |
 | `WS /ws/wearable/{session}` | Wearable simulator | One persistent connection | Send ECG data |
 | `WS /ws/dashboard/{session}` | Browser dashboard | One persistent connection | Receive points/predictions |
@@ -655,7 +845,7 @@ Expected public URLs:
 
 ```text
 Dashboard:
-https://YOUR-SERVICE.onrender.com/?session=demo
+https://YOUR-SERVICE.onrender.com/?session=ecg-esp32
 
 Health:
 https://YOUR-SERVICE.onrender.com/health
@@ -664,7 +854,10 @@ Wearable WebSocket:
 wss://YOUR-SERVICE.onrender.com/ws/wearable/demo
 
 Dashboard WebSocket:
-wss://YOUR-SERVICE.onrender.com/ws/dashboard/demo
+wss://YOUR-SERVICE.onrender.com/ws/dashboard/ecg-esp32
+
+Sunqui binary input:
+POST https://YOUR-SERVICE.onrender.com/predict/binary
 ```
 
 The free instance can sleep when idle. The first request after sleep includes
@@ -739,6 +932,10 @@ git push -u origin main
 - `TFLite model not found`: verify `ECG_Server/model/ecg_model.tflite`.
 - No prediction in point mode: 2500 new points are required.
 - Dashboard has no points: verify that both WebSocket sessions match.
+- ESP32 has no dashboard window: verify `X-Session-ID: ecg-esp32` and open
+  `/?session=ecg-esp32`;
+- Binary window rejected: verify 30,012 bytes, little-endian float32 values,
+  magic `ECG1`, sample count `2500`, and exact block sizes;
 - Render cold start: first request is startup latency, not detection latency.
 - Negative end-to-end latency: synchronize laptop/server clocks with NTP.
 - WebSocket disconnect behind Render: verify `wss://`, not `ws://`.

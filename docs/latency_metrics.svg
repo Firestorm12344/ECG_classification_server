@@ -1,69 +1,85 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="760" viewBox="0 0 1600 760">
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="850" viewBox="0 0 1600 850">
   <defs>
     <marker id="arrow" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto">
-      <path d="M0,0 L12,6 L0,12 z" fill="#64748b"/>
+      <path d="M0,0 L12,6 L0,12 z" fill="#475569"/>
     </marker>
-    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%">
-      <feDropShadow dx="0" dy="5" stdDeviation="7" flood-opacity="0.14"/>
+    <filter id="shadow" x="-15%" y="-15%" width="130%" height="150%">
+      <feDropShadow dx="0" dy="5" stdDeviation="7" flood-opacity=".13"/>
     </filter>
     <style>
-      .title{font:700 32px sans-serif;fill:#0f172a}
-      .box-title{font:700 20px sans-serif;fill:#0f172a}
-      .text{font:15px sans-serif;fill:#334155}
-      .small{font:13px sans-serif;fill:#64748b}
-      .formula{font:700 17px monospace;fill:#065f46}
-      .warning{font:700 15px sans-serif;fill:#92400e}
+      .title{font:700 32px Inter,Arial,sans-serif;fill:#0f172a}
+      .subtitle{font:16px Inter,Arial,sans-serif;fill:#64748b}
+      .box-title{font:700 20px Inter,Arial,sans-serif;fill:#0f172a}
+      .text{font:15px Inter,Arial,sans-serif;fill:#334155}
+      .small{font:13px Inter,Arial,sans-serif;fill:#64748b}
+      .metric{font:700 17px monospace;fill:#047857}
+      .warning{font:700 15px Inter,Arial,sans-serif;fill:#92400e}
     </style>
   </defs>
-  <rect width="1600" height="760" fill="#f8fafc"/>
-  <text x="800" y="52" text-anchor="middle" class="title">ECG latency metrics: what each value means</text>
+
+  <rect width="1600" height="850" fill="#f8fafc"/>
+  <text x="800" y="52" text-anchor="middle" class="title">Modelo de medición de latencia end-to-end</text>
+  <text x="800" y="82" text-anchor="middle" class="subtitle">Separación entre costo de transmisión, buffering, inferencia y visualización</text>
 
   <!-- Timeline -->
-  <line x1="110" y1="150" x2="1490" y2="150" stroke="#94a3b8" stroke-width="5"/>
-  <circle cx="110" cy="150" r="12" fill="#2563eb"/>
-  <circle cx="480" cy="150" r="12" fill="#0891b2"/>
-  <circle cx="1120" cy="150" r="12" fill="#7c3aed"/>
-  <circle cx="1490" cy="150" r="12" fill="#16a34a"/>
+  <line x1="100" y1="170" x2="1500" y2="170" stroke="#94a3b8" stroke-width="6"/>
+  <circle cx="100" cy="170" r="13" fill="#059669"/>
+  <circle cx="430" cy="170" r="13" fill="#0891b2"/>
+  <circle cx="950" cy="170" r="13" fill="#2563eb"/>
+  <circle cx="1500" cy="170" r="13" fill="#7c3aed"/>
 
-  <text x="110" y="112" text-anchor="middle" class="box-title">Laptop</text>
-  <text x="110" y="185" text-anchor="middle" class="text">sent_at_ms</text>
-  <text x="480" y="112" text-anchor="middle" class="box-title">Network</text>
-  <text x="480" y="185" text-anchor="middle" class="text">packet / point arrival</text>
-  <text x="1120" y="112" text-anchor="middle" class="box-title">Server</text>
-  <text x="1120" y="185" text-anchor="middle" class="text">buffer + TFLite invoke()</text>
-  <text x="1490" y="112" text-anchor="middle" class="box-title">Response</text>
-  <text x="1490" y="185" text-anchor="middle" class="text">prediction returned</text>
+  <text x="100" y="125" text-anchor="middle" class="box-title">Origen</text>
+  <text x="100" y="205" text-anchor="middle" class="text">sent_at_ms</text>
+  <text x="430" y="125" text-anchor="middle" class="box-title">Red</text>
+  <text x="430" y="205" text-anchor="middle" class="text">HTTPS / WebSocket</text>
+  <text x="950" y="125" text-anchor="middle" class="box-title">Servidor</text>
+  <text x="950" y="205" text-anchor="middle" class="text">buffer + TFLite</text>
+  <text x="1500" y="125" text-anchor="middle" class="box-title">Respuesta</text>
+  <text x="1500" y="205" text-anchor="middle" class="text">prediction + broadcast</text>
 
-  <!-- Inference block -->
+  <path d="M100 170 H430" fill="none" stroke="#475569" stroke-width="4" marker-end="url(#arrow)"/>
+  <path d="M430 170 H950" fill="none" stroke="#475569" stroke-width="4" marker-end="url(#arrow)"/>
+  <path d="M950 170 H1500" fill="none" stroke="#475569" stroke-width="4" marker-end="url(#arrow)"/>
+
+  <!-- End to end -->
   <g filter="url(#shadow)">
-    <rect x="870" y="250" width="500" height="190" rx="18" fill="#ecfdf5" stroke="#059669" stroke-width="3"/>
-    <text x="1120" y="290" text-anchor="middle" class="box-title">inference_ms</text>
-    <text x="1120" y="330" text-anchor="middle" class="text">TensorFlow Lite algorithm only</text>
-    <text x="1120" y="365" text-anchor="middle" class="formula">invoke() + output retrieval</text>
-    <text x="1120" y="402" text-anchor="middle" class="small">Excludes wearable network and waiting time</text>
+    <rect x="100" y="280" width="670" height="220" rx="18" fill="#eff6ff" stroke="#2563eb" stroke-width="3"/>
+    <text x="435" y="320" text-anchor="middle" class="box-title">end_to_end_ms</text>
+    <text x="435" y="360" text-anchor="middle" class="text">Latencia completa de extremo a extremo</text>
+    <text x="435" y="398" text-anchor="middle" class="metric">server_response_ms - sent_at_ms</text>
+    <text x="435" y="438" text-anchor="middle" class="text">Incluye red, recepción, buffer e inferencia.</text>
+    <text x="435" y="470" text-anchor="middle" class="small">Para modo point incluye los 2500 puntos de ventana.</text>
   </g>
 
-  <!-- End-to-end block -->
+  <!-- inference -->
   <g filter="url(#shadow)">
-    <rect x="110" y="250" width="690" height="190" rx="18" fill="#eff6ff" stroke="#2563eb" stroke-width="3"/>
-    <text x="455" y="290" text-anchor="middle" class="box-title">end_to_end_ms</text>
-    <text x="455" y="330" text-anchor="middle" class="text">Complete wearable-to-prediction delay</text>
-    <text x="455" y="365" text-anchor="middle" class="formula">server response time - sent_at_ms</text>
-    <text x="455" y="402" text-anchor="middle" class="small">Includes network, WebSocket, buffer, plotting and TFLite time</text>
+    <rect x="830" y="280" width="670" height="220" rx="18" fill="#ecfdf5" stroke="#059669" stroke-width="3"/>
+    <text x="1165" y="320" text-anchor="middle" class="box-title">inference_ms</text>
+    <text x="1165" y="360" text-anchor="middle" class="text">Latencia exclusiva del modelo TFLite</text>
+    <text x="1165" y="398" text-anchor="middle" class="metric">Interpreter.invoke() + output retrieval</text>
+    <text x="1165" y="438" text-anchor="middle" class="text">Excluye espera de red y recolección de puntos.</text>
+    <text x="1165" y="470" text-anchor="middle" class="small">Métrica principal para comparar el algoritmo.</text>
   </g>
 
-  <!-- Hints -->
+  <!-- Transport comparison -->
   <g filter="url(#shadow)">
-    <rect x="110" y="505" width="690" height="155" rx="18" fill="#fffbeb" stroke="#d97706" stroke-width="3"/>
-    <text x="455" y="545" text-anchor="middle" class="box-title">When reading end_to_end_ms</text>
-    <text x="455" y="580" text-anchor="middle" class="warning">The laptop and Render clocks must be synchronized.</text>
-    <text x="455" y="612" text-anchor="middle" class="text">NTP/Windows Time drift can make this metric inaccurate.</text>
+    <rect x="100" y="575" width="670" height="200" rx="18" fill="#ecfdf5" stroke="#059669" stroke-width="3"/>
+    <text x="435" y="615" text-anchor="middle" class="box-title">Ruta física Sunqui: binaria HTTPS</text>
+    <text x="435" y="655" text-anchor="middle" class="text">30,012 bytes por ventana</text>
+    <text x="435" y="692" text-anchor="middle" class="text">POST /predict/binary</text>
+    <text x="435" y="728" text-anchor="middle" class="small">Sin JSON de arrays ni contenido textual decimal.</text>
   </g>
 
   <g filter="url(#shadow)">
-    <rect x="870" y="505" width="500" height="155" rx="18" fill="#f1f5f9" stroke="#475569" stroke-width="3"/>
-    <text x="1120" y="545" text-anchor="middle" class="box-title">Best algorithm comparison</text>
-    <text x="1120" y="580" text-anchor="middle" class="text">Use median and P95 of inference_ms.</text>
-    <text x="1120" y="612" text-anchor="middle" class="small">Warm the service and exclude Render cold start.</text>
+    <rect x="830" y="575" width="670" height="200" rx="18" fill="#f5f3ff" stroke="#7c3aed" stroke-width="3"/>
+    <text x="1165" y="615" text-anchor="middle" class="box-title">Ruta simulada: WebSocket JSON</text>
+    <text x="1165" y="655" text-anchor="middle" class="text">packet o point</text>
+    <text x="1165" y="692" text-anchor="middle" class="text">/ws/wearable/{session}</text>
+    <text x="1165" y="728" text-anchor="middle" class="small">Útil para validar throughput y recuperación de ventana.</text>
   </g>
+
+  <rect x="100" y="790" width="1400" height="45" rx="10" fill="#fff7ed" stroke="#ea580c"/>
+  <text x="800" y="819" text-anchor="middle" class="warning">
+    Excluir cold start de Render y sincronizar reloj NTP antes de comparar end_to_end_ms
+  </text>
 </svg>
