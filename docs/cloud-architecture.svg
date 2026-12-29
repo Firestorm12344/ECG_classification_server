@@ -1,0 +1,159 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1020" viewBox="0 0 1600 1020">
+  <defs>
+    <marker id="arrow" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto">
+      <path d="M0,0 L12,6 L0,12 z" fill="#475569"/>
+    </marker>
+    <marker id="arrow-blue" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto">
+      <path d="M0,0 L12,6 L0,12 z" fill="#2563eb"/>
+    </marker>
+    <marker id="arrow-orange" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto">
+      <path d="M0,0 L12,6 L0,12 z" fill="#ea580c"/>
+    </marker>
+    <marker id="arrow-purple" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto">
+      <path d="M0,0 L12,6 L0,12 z" fill="#7c3aed"/>
+    </marker>
+    <marker id="arrow-orange-both" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto-start-reverse">
+      <path d="M0,0 L12,6 L0,12 z" fill="#ea580c"/>
+    </marker>
+    <marker id="arrow-purple-both" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto-start-reverse">
+      <path d="M0,0 L12,6 L0,12 z" fill="#7c3aed"/>
+    </marker>
+    <filter id="shadow" x="-15%" y="-15%" width="130%" height="150%">
+      <feDropShadow dx="0" dy="5" stdDeviation="7" flood-opacity=".12"/>
+    </filter>
+    <style>
+      .title{font:700 32px Inter,Arial,sans-serif;fill:#0f172a}
+      .subtitle{font:16px Inter,Arial,sans-serif;fill:#64748b}
+      .group-title{font:700 21px Inter,Arial,sans-serif;fill:#1e3a8a}
+      .box-title{font:700 18px Inter,Arial,sans-serif;fill:#0f172a}
+      .text{font:15px Inter,Arial,sans-serif;fill:#334155}
+      .small{font:13px Inter,Arial,sans-serif;fill:#64748b}
+      .mono{font:700 13px Consolas,monospace;fill:#334155}
+      .http{font:700 13px Consolas,monospace;fill:#c2410c}
+      .ws{font:700 13px Consolas,monospace;fill:#7c3aed}
+      .cloud{font:700 13px Inter,Arial,sans-serif;fill:#1d4ed8}
+    </style>
+  </defs>
+
+  <rect width="1600" height="1020" fill="#f8fafc"/>
+  <text x="800" y="52" text-anchor="middle" class="title">Arquitectura cloud — servidor de clasificación ECG</text>
+  <text x="800" y="82" text-anchor="middle" class="subtitle">Despliegue Docker en Render · inferencia TFLite · comunicación HTTP y WebSocket</text>
+
+  <!-- Render cloud boundary -->
+  <rect x="340" y="125" width="920" height="790" rx="24" fill="#eff6ff" stroke="#60a5fa" stroke-width="3" stroke-dasharray="12 7"/>
+  <text x="375" y="162" class="group-title">Nube · Render Web Service</text>
+  <text x="1220" y="162" text-anchor="end" class="small">ecg-tflite-server · runtime Docker</text>
+
+  <!-- Source repository -->
+  <g filter="url(#shadow)">
+    <rect x="35" y="190" width="265" height="150" rx="16" fill="#f1f5f9" stroke="#64748b" stroke-width="2"/>
+    <text x="167" y="225" text-anchor="middle" class="box-title">Repositorio GitHub</text>
+    <text x="167" y="257" text-anchor="middle" class="text">Código de la aplicación</text>
+    <text x="167" y="285" text-anchor="middle" class="text">Dockerfile · render.yaml</text>
+    <text x="167" y="313" text-anchor="middle" class="small">Origen de los archivos del despliegue</text>
+  </g>
+
+  <!-- Docker build and runtime -->
+  <g filter="url(#shadow)">
+    <rect x="395" y="185" width="810" height="145" rx="17" fill="#dbeafe" stroke="#3b82f6" stroke-width="2"/>
+    <text x="800" y="218" text-anchor="middle" class="box-title">Imagen y contenedor Docker</text>
+    <line x1="435" y1="232" x2="1165" y2="232" stroke="#bfdbfe" stroke-width="2"/>
+    <text x="800" y="260" text-anchor="middle" class="text">Python 3.11 · dependencias de requirements.txt</text>
+    <text x="800" y="286" text-anchor="middle" class="text">app/ + model/ecg_model.tflite incluidos en la imagen</text>
+    <text x="800" y="312" text-anchor="middle" class="small">Uvicorn · 1 worker · puerto asignado por Render ($PORT)</text>
+  </g>
+
+  <!-- FastAPI service -->
+  <g filter="url(#shadow)">
+    <rect x="415" y="405" width="385" height="370" rx="18" fill="#fff7ed" stroke="#f97316" stroke-width="2"/>
+    <text x="607" y="440" text-anchor="middle" class="box-title">Aplicación FastAPI</text>
+    <line x1="450" y1="455" x2="765" y2="455" stroke="#fed7aa" stroke-width="2"/>
+    <text x="607" y="484" text-anchor="middle" class="text">Validación de señales I · II · aVR</text>
+    <text x="607" y="514" text-anchor="middle" class="http">POST /predict · /predict/binary</text>
+    <text x="607" y="544" text-anchor="middle" class="ws">WS /ws/wearable/{session}</text>
+    <text x="607" y="574" text-anchor="middle" class="ws">WS /ws/dashboard/{session}</text>
+    <text x="607" y="604" text-anchor="middle" class="text">Dashboard web servido en GET /</text>
+    <text x="607" y="634" text-anchor="middle" class="http">GET /metrics · GET /health · GET /docs</text>
+    <line x1="450" y1="653" x2="765" y2="653" stroke="#fed7aa" stroke-width="2"/>
+    <text x="607" y="682" text-anchor="middle" class="small">TFLITE_THREADS=1</text>
+    <text x="607" y="709" text-anchor="middle" class="small">POINT_STREAM_INTERVAL_SECONDS=0.002</text>
+    <text x="607" y="745" text-anchor="middle" class="small">Variables definidas en render.yaml</text>
+  </g>
+
+  <!-- Inference model -->
+  <g filter="url(#shadow)">
+    <rect x="860" y="405" width="335" height="220" rx="18" fill="#ecfdf5" stroke="#10b981" stroke-width="2"/>
+    <text x="1027" y="440" text-anchor="middle" class="box-title">Inferencia TensorFlow Lite</text>
+    <line x1="895" y1="455" x2="1160" y2="455" stroke="#a7f3d0" stroke-width="2"/>
+    <text x="1027" y="485" text-anchor="middle" class="text">ECGModelRunner</text>
+    <text x="1027" y="515" text-anchor="middle" class="mono">3 × float32 · 2500 muestras</text>
+    <text x="1027" y="545" text-anchor="middle" class="mono">entrada (1, 2500, 1)</text>
+    <text x="1027" y="575" text-anchor="middle" class="text">Clases: SR · AFIB · ST · SB</text>
+    <text x="1027" y="605" text-anchor="middle" class="small">Predicción y probabilidades</text>
+  </g>
+
+  <!-- In-memory state -->
+  <g filter="url(#shadow)">
+    <rect x="860" y="675" width="335" height="150" rx="18" fill="#fefce8" stroke="#eab308" stroke-width="2"/>
+    <text x="1027" y="710" text-anchor="middle" class="box-title">Estado temporal en memoria</text>
+    <text x="1027" y="742" text-anchor="middle" class="text">Buffers por sesión y métricas</text>
+    <text x="1027" y="772" text-anchor="middle" class="small">Sin base de datos configurada</text>
+    <text x="1027" y="800" text-anchor="middle" class="small">Se pierde al reiniciar o redesplegar</text>
+  </g>
+
+  <!-- External clients -->
+  <g filter="url(#shadow)">
+    <rect x="35" y="435" width="265" height="150" rx="16" fill="#fff7ed" stroke="#f97316" stroke-width="2"/>
+    <text x="167" y="470" text-anchor="middle" class="box-title">Dispositivo Sunqui</text>
+    <text x="167" y="502" text-anchor="middle" class="text">ESP32 · ventana binaria</text>
+    <text x="167" y="532" text-anchor="middle" class="http">HTTPS · /predict/binary</text>
+    <text x="167" y="560" text-anchor="middle" class="small">I · II · aVR · 2500 muestras</text>
+  </g>
+  <g filter="url(#shadow)">
+    <rect x="35" y="655" width="265" height="150" rx="16" fill="#f5f3ff" stroke="#8b5cf6" stroke-width="2"/>
+    <text x="167" y="690" text-anchor="middle" class="box-title">Simulador en laptop</text>
+    <text x="167" y="722" text-anchor="middle" class="text">Cliente Python · señales de prueba</text>
+    <text x="167" y="752" text-anchor="middle" class="ws">WSS · JSON packet / point</text>
+    <text x="167" y="780" text-anchor="middle" class="small">Muestras o ventanas ECG</text>
+  </g>
+
+  <!-- Browser client -->
+  <g filter="url(#shadow)">
+    <rect x="1300" y="405" width="265" height="220" rx="18" fill="#f1f5f9" stroke="#64748b" stroke-width="2"/>
+    <text x="1432" y="440" text-anchor="middle" class="box-title">Navegador</text>
+    <line x1="1330" y1="455" x2="1535" y2="455" stroke="#cbd5e1" stroke-width="2"/>
+    <text x="1432" y="485" text-anchor="middle" class="text">Dashboard ECG y latencia</text>
+    <text x="1432" y="515" text-anchor="middle" class="http">HTTPS · / y /metrics</text>
+    <text x="1432" y="545" text-anchor="middle" class="ws">WSS · /ws/dashboard/{session}</text>
+    <text x="1432" y="578" text-anchor="middle" class="small">Señales · clase · probabilidades</text>
+    <text x="1432" y="604" text-anchor="middle" class="small">Visualización en tiempo real</text>
+  </g>
+
+  <!-- Deployment flow -->
+  <path d="M300 265 H395" fill="none" stroke="#2563eb" stroke-width="3" marker-end="url(#arrow-blue)"/>
+  <text x="347" y="250" text-anchor="middle" class="cloud">código</text>
+  <path d="M800 330 V405" fill="none" stroke="#2563eb" stroke-width="3" marker-end="url(#arrow-blue)"/>
+  <text x="818" y="362" class="cloud">despliegue</text>
+
+  <!-- Signal ingress -->
+  <path d="M300 510 H415" fill="none" stroke="#ea580c" stroke-width="3" marker-start="url(#arrow-orange-both)" marker-end="url(#arrow-orange-both)"/>
+  <path d="M300 730 H415" fill="none" stroke="#7c3aed" stroke-width="3" marker-start="url(#arrow-purple-both)" marker-end="url(#arrow-purple-both)"/>
+
+  <!-- Application to model and in-memory metrics -->
+  <path d="M800 535 H860" fill="none" stroke="#475569" stroke-width="3" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <text x="830" y="520" text-anchor="middle" class="small">inferir</text>
+  <path d="M800 720 H830 V750 H860" fill="none" stroke="#475569" stroke-width="3" marker-end="url(#arrow)"/>
+
+  <!-- Browser request and response path -->
+  <path d="M730 775 V835 H1215 V485 H1300" fill="none" stroke="#ea580c" stroke-width="3" marker-start="url(#arrow-orange-both)" marker-end="url(#arrow-orange-both)"/>
+  <path d="M770 775 V850 H1235 V565 H1300" fill="none" stroke="#7c3aed" stroke-width="3" marker-start="url(#arrow-purple-both)" marker-end="url(#arrow-purple-both)"/>
+
+  <!-- Legend and data-retention note -->
+  <line x1="380" y1="885" x2="435" y2="885" stroke="#2563eb" stroke-width="3" marker-end="url(#arrow-blue)"/>
+  <text x="445" y="890" class="small">código / despliegue</text>
+  <line x1="610" y1="885" x2="665" y2="885" stroke="#ea580c" stroke-width="3" marker-end="url(#arrow-orange)"/>
+  <text x="675" y="890" class="small">HTTP(S)</text>
+  <line x1="770" y1="885" x2="825" y2="885" stroke="#7c3aed" stroke-width="3" marker-end="url(#arrow-purple)"/>
+  <text x="835" y="890" class="small">WebSocket seguro (WSS)</text>
+  <text x="800" y="950" text-anchor="middle" class="subtitle">El modelo se incluye en el contenedor; no hay base de datos ni almacenamiento persistente configurados en este servicio.</text>
+</svg>

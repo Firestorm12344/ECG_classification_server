@@ -50,6 +50,15 @@ separate and runs directly on the laptop/PC acting as the simulated wearable.
 
 ## System architecture
 
+### Cloud deployment
+
+![Cloud deployment architecture for the ECG server on Render](docs/cloud-architecture.svg)
+
+Render runs the service as a Docker container built from the repository. The
+container includes the FastAPI application and the TFLite model; no external
+database or persistent file storage is configured. Session buffers and metrics
+are held in process memory and are cleared when the service restarts.
+
 ![Server functions diagram](docs/server_functions.svg)
 
 The system has two independent ECG ingestion paths.
