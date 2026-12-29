@@ -606,6 +606,13 @@ The dashboard:
 - displays average end-to-end time;
 - shows recent prediction records.
 
+Example dashboard view with sample ECG signals:
+
+![Example ECG dashboard showing sample signals and prediction metrics](docs/dashboard-preview.png)
+
+This is an illustrative screenshot. The displayed predictions and latency
+measurements vary with the input arrays, server load, and deployment environment.
+
 When a binary window arrives, the server transmits 2500 individual dashboard
 messages rather than replacing the canvas with one complete window. This makes
 the trace scroll continuously point by point:
